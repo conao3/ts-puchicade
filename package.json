@@ -1,0 +1,43 @@
+{
+  "name": "puchicade",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bite-sized browser arcade games playable in one second on mobile and desktop",
+  "homepage": "https://s.conao3.com/games/",
+  "repository": "github:conao3/ts-puchicade",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@12.9.0",
+  "engines": {
+    "node": ">=26.12.0"
+  },
+  "scripts": {
+    "postinstall": "node scripts/install-hooks.mjs && vp config --no-agent",
+    "dev": "vp dev --host 127.0.0.1",
+    "build": "vp build && node scripts/check-dist.mjs",
+    "assets": "node scripts/build-assets.ts",
+    "preview:export": "node scripts/export-preview.mjs",
+    "test:browser": "node scripts/test-browser.ts"
+  },
+  "dependencies": {
+    "@tanstack/react-store": "0.11.4",
+    "@tanstack/store": "0.11.3",
+    "lucide-react": "1.96.0",
+    "react": "19.3.1",
+    "react-aria-components": "1.23.0",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.1.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
+    "vite-plus": "1.12.0",
+    "wrangler": "4.177.0"
+  }
+}

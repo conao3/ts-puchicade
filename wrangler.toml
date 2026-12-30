@@ -1,0 +1,19 @@
+"$schema" = "node_modules/wrangler/config-schema.json"
+name = "puchicade"
+account_id = "31d70a83a3750c0fd66140fe200f2f29"
+compatibility_date = "2026-12-13"
+workers_dev = false
+preview_urls = false
+# Another Worker owns s.conao3.com as a custom domain. These routes take
+# precedence for this path only. "/*" does not match the URL without the
+# trailing slash, so the second route lets the assets redirect it.
+routes = [
+  { pattern = "s.conao3.com/games/*", zone_name = "conao3.com" },
+  { pattern = "s.conao3.com/games", zone_name = "conao3.com" },
+]
+
+[assets]
+directory = "./dist"
+base_path = "/games"
+html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"

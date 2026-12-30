@@ -1,0 +1,313 @@
+import { INK, drawFx } from "../shared/fx.ts"
+import type { Fx } from "../shared/fx.ts"
+import type { View } from "../shared/view.ts"
+import { drawFish } from "./fish.ts"
+import { HOLE_X, ICE_BOTTOM, ICE_TOP, LAND_S, girthOf, holeWidth, lengthOf } from "./rules.ts"
+import type { Fishing } from "./rules.ts"
+
+type Ctx = CanvasRenderingContext2D
+type Span = { left: number; right: number; bottom: number }
+
+const FITS = "#7dffa0"
+const JAMS = "#ff9d4d"
+
+function drawWater(ctx: Ctx, game: Fishing, span: Span, time: number): void {
+  const width = span.right - span.left
+  const water = ctx.createLinearGradient(0, ICE_TOP, 0, game.seaFloor)
+  water.addColorStop(0, "#4fd0ee")
+  water.addColorStop(0.45, "#1d8bcd")
+  water.addColorStop(1, "#143f86")
+  ctx.fillStyle = water
+  ctx.fillRect(span.left, ICE_TOP, width, span.bottom - ICE_TOP)
+  const half = holeWidth(game) / 2
+  ctx.fillStyle = "rgb(214 248 255 / 0.2)"
+  ctx.beginPath()
+  ctx.moveTo(HOLE_X - half, ICE_BOTTOM)
+  ctx.lineTo(HOLE_X + half, ICE_BOTTOM)
+  ctx.lineTo(HOLE_X + half + 90, game.seaFloor)
+  ctx.lineTo(HOLE_X - half - 90, game.seaFloor)
+  ctx.fill()
+  ctx.strokeStyle = "rgb(255 255 255 / 0.35)"
+  ctx.lineWidth = 1.5
+  for (let index = 0; index < 16; index += 1) {
+    const x = span.left + ((index * 0.618) % 1) * width + Math.sin(time + index) * 5
+    const depth = game.seaFloor - ICE_BOTTOM - 20
+    const y = game.seaFloor - ((time * (14 + (index % 5) * 5) + index * 67) % depth)
+    ctx.beginPath()
+    ctx.arc(x, y, 2 + (index % 4), 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  ctx.fillStyle = "#f0d28a"
+  ctx.beginPath()
+  ctx.moveTo(span.left, span.bottom)
+  for (let x = span.left; x <= span.right + 24; x += 24) {
+    ctx.lineTo(x, game.seaFloor - 4 + Math.sin(x * 0.021) * 7)
+  }
+  ctx.lineTo(span.right + 24, span.bottom)
+  ctx.fill()
+  ctx.strokeStyle = "#1f9e78"
+  ctx.lineWidth = 6
+  ctx.lineCap = "round"
+  for (let x = span.left + 22; x < span.right; x += 74) {
+    const sway = Math.sin(time * 1.3 + x) * 7
+    ctx.beginPath()
+    ctx.moveTo(x, game.seaFloor)
+    ctx.quadraticCurveTo(x - sway, game.seaFloor - 22, x + sway, game.seaFloor - 34 - (x % 13))
+    ctx.stroke()
+  }
+}
+
+function drawSky(ctx: Ctx, span: Span, top: number): void {
+  const sky = ctx.createLinearGradient(0, top, 0, ICE_TOP)
+  sky.addColorStop(0, "#ffb58a")
+  sky.addColorStop(1, "#ffe6bd")
+  ctx.fillStyle = sky
+  ctx.fillRect(span.left, top, span.right - span.left, ICE_TOP - top + 1)
+  ctx.fillStyle = "#ffffff"
+  for (let x = Math.floor(span.left / 150) * 150; x < span.right; x += 150) {
+    ctx.globalAlpha = 0.75
+    ctx.beginPath()
+    ctx.moveTo(x, ICE_TOP)
+    ctx.lineTo(x + 50, ICE_TOP - 44)
+    ctx.lineTo(x + 74, ICE_TOP - 26)
+    ctx.lineTo(x + 96, ICE_TOP - 38)
+    ctx.lineTo(x + 146, ICE_TOP)
+    ctx.fill()
+  }
+  ctx.globalAlpha = 1
+}
+
+function drawIce(ctx: Ctx, game: Fishing, span: Span): void {
+  const half = holeWidth(game) / 2
+  const height = ICE_BOTTOM - ICE_TOP
+  for (const [x, width] of [
+    [span.left - 10, HOLE_X - half - span.left + 10],
+    [HOLE_X + half, span.right - HOLE_X - half + 10],
+  ] as const) {
+    ctx.fillStyle = "#e9f9ff"
+    ctx.fillRect(x, ICE_TOP, width, height)
+    ctx.fillStyle = "#ffffff"
+    ctx.fillRect(x, ICE_TOP, width, 7)
+    ctx.fillStyle = "#a9def5"
+    ctx.fillRect(x, ICE_BOTTOM - 6, width, 6)
+  }
+  ctx.strokeStyle = "#6fbfe3"
+  ctx.lineWidth = 2
+  ctx.lineJoin = "round"
+  for (let index = 0; index < Math.min(8, game.cracks * 2); index += 1) {
+    const side = index % 2 === 0 ? -1 : 1
+    const x = HOLE_X + side * (half + 4 + index * 9)
+    ctx.beginPath()
+    ctx.moveTo(x, ICE_TOP + 3)
+    ctx.lineTo(x + side * 7, ICE_TOP + 10)
+    ctx.lineTo(x + side * 2, ICE_TOP + 15)
+    ctx.lineTo(x + side * 9, ICE_BOTTOM - 3)
+    ctx.stroke()
+  }
+  const fits = game.hook.stage <= game.hole
+  const active = game.hook.phase !== "ready"
+  ctx.fillStyle = active ? (fits ? FITS : JAMS) : "#ffffff"
+  for (const side of [-1, 1]) {
+    ctx.beginPath()
+    ctx.roundRect(HOLE_X + side * (half + 2.5) - 2.5, ICE_TOP - 5, 5, height + 10, 2.5)
+    ctx.fill()
+  }
+}
+
+/** Extend the hole width into the water, next to the width of the hung fish. */
+function drawGuide(ctx: Ctx, game: Fishing): void {
+  const { hook } = game
+  if (hook.phase !== "rise" && hook.phase !== "knock") return
+  const half = holeWidth(game) / 2
+  const fits = hook.stage <= game.hole
+  const head = hook.y - lengthOf(hook.stage) / 2
+  ctx.strokeStyle = fits ? FITS : JAMS
+  ctx.lineCap = "butt"
+  ctx.globalAlpha = 0.4
+  ctx.lineWidth = 2
+  ctx.setLineDash([7, 8])
+  for (const side of [-1, 1]) {
+    ctx.beginPath()
+    ctx.moveTo(HOLE_X + side * half, ICE_BOTTOM + 6)
+    ctx.lineTo(HOLE_X + side * half, Math.max(ICE_BOTTOM + 30, head))
+    ctx.stroke()
+  }
+  ctx.setLineDash([])
+  ctx.globalAlpha = 1
+  ctx.lineWidth = 4
+  for (const side of [-1, 1]) {
+    ctx.beginPath()
+    ctx.moveTo(hook.x + side * (half - 7), head - 9)
+    ctx.lineTo(hook.x + side * (half + 2), head - 9)
+    ctx.lineTo(hook.x + side * (half + 2), head + 17)
+    ctx.stroke()
+  }
+}
+
+function drawAngler(ctx: Ctx, rod: { x: number; y: number }, x: number, time: number): void {
+  const y = ICE_TOP - 1
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.lineJoin = "round"
+  ctx.lineCap = "round"
+  ctx.strokeStyle = INK
+  ctx.lineWidth = 2.4
+  const ellipse = (cx: number, cy: number, rx: number, ry: number, fill: string) => {
+    ctx.beginPath()
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2)
+    ctx.fillStyle = fill
+    ctx.fill()
+    ctx.stroke()
+  }
+  ellipse(-7, -1, 8, 4, "#ff9d2e")
+  ellipse(8, -1, 8, 4, "#ff9d2e")
+  ellipse(0, -24, 18, 23, "#33406e")
+  ellipse(2, -19, 12, 16, "#ffffff")
+  ellipse(0, -50, 14, 13, "#33406e")
+  ellipse(5, -48, 9, 9, "#ffffff")
+  ctx.fillStyle = INK
+  const blink = time % 3.1 < 0.12
+  for (const cx of [2, 9]) {
+    ctx.beginPath()
+    ctx.ellipse(cx, -51, 1.9, blink ? 0.6 : 2.6, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.beginPath()
+  ctx.moveTo(9, -47)
+  ctx.lineTo(20, -44)
+  ctx.lineTo(9, -42)
+  ctx.closePath()
+  ctx.fillStyle = "#ff9d2e"
+  ctx.fill()
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(-14, -54)
+  ctx.quadraticCurveTo(0, -76, 14, -54)
+  ctx.closePath()
+  ctx.fillStyle = "#ff4f6d"
+  ctx.fill()
+  ctx.stroke()
+  ellipse(0, -67, 4.5, 4.5, "#ffffff")
+  ctx.restore()
+  ctx.strokeStyle = INK
+  ctx.lineWidth = 6
+  ctx.beginPath()
+  ctx.moveTo(x + 12, y - 24)
+  ctx.quadraticCurveTo(x + 34, y - 62, rod.x, rod.y)
+  ctx.stroke()
+  ctx.strokeStyle = "#d98a4a"
+  ctx.lineWidth = 3
+  ctx.stroke()
+}
+
+function drawLineAndCatch(ctx: Ctx, game: Fishing, rod: { x: number; y: number }, fx: Fx): void {
+  const { hook } = game
+  const { time } = fx
+  const half = lengthOf(hook.stage) / 2
+  let { x, y } = hook
+  if (hook.phase === "ready") y += Math.sin(time * 4) * 2
+  if (hook.phase === "land") {
+    const t = 1 - Math.max(0, hook.timer) / LAND_S
+    y = ICE_BOTTOM + half - (half + 88) * Math.min(1, t * 1.15)
+  }
+  const slack = hook.phase === "snap"
+  const alert = hook.frayed && Math.sin(time * 24) > 0
+  const mouth = slack ? ICE_BOTTOM + 34 : y - half
+  ctx.beginPath()
+  ctx.moveTo(rod.x, rod.y)
+  if (mouth > ICE_TOP) ctx.lineTo(HOLE_X, ICE_BOTTOM - 4)
+  if (hook.frayed) {
+    const steps = 14
+    for (let index = 1; index <= steps; index += 1) {
+      const t = index / steps
+      const fray = index === steps ? 0 : (index % 2 === 0 ? 1 : -1) * 3.2
+      ctx.lineTo(HOLE_X + (x - HOLE_X) * t + fray, ICE_BOTTOM - 4 + (mouth - ICE_BOTTOM + 4) * t)
+    }
+  } else {
+    ctx.lineTo(x, mouth)
+  }
+  ctx.lineJoin = "round"
+  ctx.strokeStyle = hook.frayed ? (alert ? "#ff2f45" : "#ffc0c0") : "#ffffff"
+  ctx.lineWidth = hook.frayed ? 3.4 : 2.2
+  ctx.stroke()
+  if (slack) return
+  drawFish(ctx, hook.stage, { x, y, time, pose: "hung", gold: hook.bonus > 0 })
+}
+
+/** Show that pressing dives, until the first cast. */
+function drawInvite(ctx: Ctx, game: Fishing, time: number): void {
+  if (game.started) return
+  for (const index of [0, 1, 2]) {
+    const t = (time * 0.8 + index / 3) % 1
+    const y = ICE_BOTTOM + 36 + t * 150
+    ctx.globalAlpha = Math.sin(t * Math.PI)
+    ctx.strokeStyle = "#ffffff"
+    ctx.lineWidth = 9
+    ctx.lineCap = "round"
+    ctx.lineJoin = "round"
+    ctx.beginPath()
+    ctx.moveTo(HOLE_X - 20, y)
+    ctx.lineTo(HOLE_X, y + 18)
+    ctx.lineTo(HOLE_X + 20, y)
+    ctx.stroke()
+  }
+  ctx.globalAlpha = 1
+}
+
+export function drawSeaScene(ctx: Ctx, view: View, game: Fishing, fx: Fx): void {
+  const { hook } = game
+  const { time } = fx
+  ctx.save()
+  ctx.translate(view.left, view.top)
+  ctx.scale(view.scale, view.scale)
+  const span = {
+    left: -view.left / view.scale - 20,
+    right: (view.width - view.left) / view.scale + 20,
+    bottom: (view.height - view.top) / view.scale + 20,
+  }
+  drawSky(ctx, span, -view.top / view.scale - 20)
+  drawWater(ctx, game, span, time)
+  drawInvite(ctx, game, time)
+  for (const fish of game.fish.toSorted((a, b) => b.stage - a.stage)) {
+    const partner = hook.phase === "rise" && fish.stage === hook.stage
+    if (partner) {
+      ctx.strokeStyle = "#ffffff"
+      ctx.lineWidth = 3
+      ctx.globalAlpha = 0.55 + 0.4 * Math.sin(time * 12)
+      ctx.beginPath()
+      ctx.ellipse(
+        fish.x,
+        fish.y,
+        lengthOf(fish.stage) * 0.6,
+        girthOf(fish.stage) * 0.72 + 4,
+        0,
+        0,
+        Math.PI * 2,
+      )
+      ctx.stroke()
+      ctx.globalAlpha = 1
+    }
+    const y = fish.y + Math.sin(time * 2 + fish.id) * 2
+    const fade = Math.min(1, fish.age * 6)
+    ctx.globalAlpha = hook.phase === "dive" ? 0.55 * fade : fade
+    drawFish(ctx, fish.stage, {
+      x: fish.x,
+      y,
+      time: time + fish.id,
+      pose: "swim",
+      facing: fish.vx,
+      gold: fish.gold,
+    })
+    ctx.globalAlpha = 1
+  }
+  const angler = HOLE_X - girthOf(6) / 2 - 34
+  const rod = { x: HOLE_X, y: ICE_TOP - 82 }
+  const above = hook.phase === "land" || hook.phase === "ready"
+  if (!above) drawLineAndCatch(ctx, game, rod, fx)
+  drawGuide(ctx, game)
+  drawIce(ctx, game, span)
+  if (above) drawLineAndCatch(ctx, game, rod, fx)
+  drawAngler(ctx, rod, angler, time)
+  drawFx(ctx, fx)
+  ctx.restore()
+}

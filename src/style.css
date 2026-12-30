@@ -1,0 +1,223 @@
+@import "tailwindcss" source("./");
+
+@theme {
+  --breakpoint-*: initial;
+  --breakpoint-md: 42rem;
+  --breakpoint-lg: 64rem;
+  --color-paper: #fff3d6;
+  --color-card: #fffaf0;
+  --color-sunken: #f8e4b8;
+  --color-ink: #2a1b3d;
+  --color-mute: #665271;
+  --color-line: #ecd3a4;
+  --color-hot: #ff3d5e;
+  --color-alarm: #c4163a;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  body {
+    @apply bg-paper text-ink;
+    line-height: 1.6;
+    font-family:
+      "Hiragino Maru Gothic ProN", "BIZ UDPGothic", system-ui, "Hiragino Sans", "Noto Sans CJK JP",
+      "Noto Sans JP", sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :lang(ja) :is(h1, h2, h3, p, li) {
+    word-break: auto-phrase;
+  }
+
+  :lang(en) :is(h1, p) {
+    text-wrap: pretty;
+  }
+
+  :focus-visible,
+  [data-focus-visible] {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .cabinet {
+    @apply flex h-dvh flex-col overflow-hidden select-none;
+    padding-top: env(safe-area-inset-top);
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .bar {
+    @apply mx-auto flex h-11 w-full max-w-3xl shrink-0 items-center gap-1.5 px-2;
+  }
+
+  .back,
+  .again,
+  .lang {
+    @apply flex h-9 cursor-pointer items-center gap-1 rounded-xl px-2.5 text-sm font-extrabold whitespace-nowrap;
+    touch-action: manipulation;
+  }
+
+  .back,
+  .lang {
+    @apply bg-line/60 hover:bg-line;
+  }
+
+  .title {
+    @apply min-w-0 flex-1 text-center text-sm leading-tight font-black md:text-base;
+  }
+
+  .again {
+    @apply bg-ink text-white;
+  }
+
+  .again[data-over="true"] {
+    @apply bg-alarm;
+    animation: nudge 0.7s ease-in-out infinite alternate;
+  }
+
+  .again[data-pressed] {
+    @apply translate-y-0.5;
+  }
+
+  .status {
+    @apply mx-auto flex h-8 w-full max-w-3xl shrink-0 items-center gap-2 px-2.5;
+  }
+
+  .time,
+  .score {
+    @apply font-extrabold whitespace-nowrap tabular-nums;
+  }
+
+  .time {
+    @apply min-w-20;
+  }
+
+  .time[data-hurry="true"] {
+    @apply text-alarm;
+  }
+
+  .danger {
+    @apply relative h-5 w-16 shrink-0 overflow-hidden rounded-full bg-line;
+  }
+
+  .danger-fill {
+    @apply absolute inset-y-0 left-0 bg-hot;
+  }
+
+  .danger-label {
+    @apply relative flex h-full items-center justify-center text-xs font-bold;
+  }
+
+  .danger[data-hot="true"] {
+    outline: 2px solid var(--color-hot);
+  }
+
+  .switch {
+    @apply block h-8 w-11 overflow-hidden rounded-lg border-2 border-ink;
+    touch-action: manipulation;
+  }
+
+  .hints {
+    @apply mx-auto flex h-7 w-full max-w-3xl shrink-0 items-center gap-2 px-2.5 text-sm font-bold whitespace-nowrap;
+  }
+
+  .hint {
+    @apply min-w-0 flex-1;
+  }
+
+  .how {
+    @apply flex h-full items-center gap-0.5 text-mute underline underline-offset-2;
+  }
+
+  .field {
+    @apply relative min-h-0 flex-1;
+  }
+
+  .stage {
+    @apply absolute inset-0 block size-full cursor-pointer outline-none;
+    touch-action: none;
+  }
+
+  .result {
+    @apply pointer-events-none absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-3xl border-4 border-ink bg-paper px-9 py-5 text-center whitespace-nowrap;
+    animation: pop 0.28s cubic-bezier(0.2, 1.6, 0.4, 1);
+  }
+
+  .card {
+    @apply relative flex flex-col overflow-hidden rounded-2xl border-3 border-ink bg-card;
+  }
+
+  .card:has(.cover[data-hovered]) .thumb img {
+    scale: 1.05;
+  }
+
+  .thumb {
+    @apply relative shrink-0 overflow-hidden border-b-3 border-ink;
+    aspect-ratio: 8 / 5;
+  }
+
+  .thumb img {
+    @apply object-cover;
+    transition: scale 0.25s;
+  }
+
+  /* The link covers the card, and its text stays the name of the game. */
+  .cover::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  .card:has(.cover[data-focus-visible]) {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 3px;
+  }
+
+  .cover[data-focus-visible] {
+    outline: none;
+  }
+
+  .tag {
+    @apply rounded-full bg-line/60 px-2.5 py-0.5 text-sm font-bold;
+  }
+
+  .best {
+    @apply absolute top-2 right-2 rounded-full border-2 border-ink bg-paper px-2.5 text-sm font-bold;
+  }
+}
+
+@keyframes pop {
+  from {
+    scale: 0.6;
+  }
+}
+
+@keyframes nudge {
+  to {
+    scale: 1.05;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .again[data-over="true"],
+  .result {
+    animation: none;
+  }
+
+  .thumb img {
+    transition: none;
+  }
+}

@@ -1,0 +1,131 @@
+import type { Lang } from "./site.ts"
+
+const ja = {
+  home: {
+    heading: "すぐ遊べるブラウザミニゲーム集",
+    title: "無料ブラウザミニゲーム集: インストールなしですぐ遊べる",
+    description:
+      "スライムを斬る連鎖アクション、60 秒の氷上釣り、山を崩す物理パズルなど、開いてすぐ遊べる無料のブラウザゲーム集。スマホでも PC でも、登録やインストールなしで遊べます。",
+    lead: "開いたらすぐ始まる、1 回 1 分ほどの小さなゲームを並べています。スマホでも PC でも、登録やインストールなしで遊べます。",
+    tagline: "スマホでも PC でも、開いて 1 秒で遊べます",
+    games: "収録ゲーム",
+    more: "同じ作者のゲーム",
+  },
+  pekora: {
+    name: "ぺこらを探せ",
+    tagline: "9x9 の盤面から隠れた場所を推理するロジックパズル",
+    note: "Lean 4 で仮定法なし一意解を形式証明した 9x9 ロジックパズルです。勘に頼らず、必ず論理だけで解けます。",
+    tags: ["ロジックパズル", "別サイト"],
+    href: "https://pekopuzzle.conao3.com/",
+  },
+  best: "ベスト",
+  play: "遊ぶ",
+  langNav: "言語",
+  langName: "日本語",
+  blog: "ブログ",
+  by: "by conao3",
+  bar: {
+    back: "一覧",
+    backLabel: "ゲーム一覧へ戻る",
+    others: "ほかのゲーム",
+    retry: "もう1回",
+    seconds: (left: number) => `残り${left}秒`,
+    danger: "危険",
+    dangerLabel: "危険度",
+    score: "スコア",
+    stage: (stage: number) => `最高は ${stage} 段目`,
+    canvas: "ゲーム画面",
+    how: "遊び方",
+  },
+  result: {
+    time: "時間切れ!",
+    overflow: "あふれた!",
+    best: "自己ベスト!",
+    record: (score: string) => `ベスト ${score}`,
+    again: "画面タップでもう1回",
+  },
+  guide: {
+    howTo: "遊び方",
+    tips: "コツ",
+    others: "ほかのゲーム",
+    top: "ゲームに戻る",
+  },
+  footer: {
+    bio: "バックエンドと Web 開発を中心に、OSS や開発ツールを制作しています。",
+    nav: "作者の活動リンク",
+    blog: "ブログ (Conao3 Notes)",
+    portfolio: "ポートフォリオ",
+    portfolioHref: "https://s.conao3.com/ja/portfolio/",
+    tools: "公開ツール一覧",
+    contributions: "OSS 貢献",
+    contributionsHref: "https://s.conao3.com/ja/contributions/",
+  },
+}
+
+export type Copy = typeof ja
+
+const en: Copy = {
+  home: {
+    heading: "Bite-sized browser arcade games",
+    title: "Free Bite-Sized Browser Games, No Install",
+    description:
+      "Free browser games that start as soon as the page opens: slice slimes into chains, fish through the ice for 60 seconds, or collapse a pile. No sign-up, no install.",
+    lead: "Small games that start as soon as the page opens and take about a minute a run. Play on a phone or a computer, with no sign-up and no install.",
+    tagline: "Open a page and play in one second",
+    games: "Games",
+    more: "More from the same author",
+  },
+  pekora: {
+    name: "Find Pekora",
+    tagline: "Work out every hiding place on a 9x9 board",
+    note: "A 9x9 logic puzzle with a formal proof in Lean 4: every board has exactly one solution, and you can reach it by logic alone, without guessing.",
+    tags: ["Logic puzzle", "Separate site"],
+    href: "https://pekopuzzle.conao3.com/?lang=en",
+  },
+  best: "Best",
+  play: "Play",
+  langNav: "Language",
+  langName: "English",
+  blog: "Blog",
+  by: "by conao3",
+  bar: {
+    back: "Games",
+    backLabel: "Back to all games",
+    others: "Other games",
+    retry: "Retry",
+    seconds: (left) => `${left}s left`,
+    danger: "Danger",
+    dangerLabel: "Danger",
+    score: "Score",
+    stage: (stage) => `Highest stage: ${stage}`,
+    canvas: "Game screen",
+    how: "How to play",
+  },
+  result: {
+    time: "Time's up!",
+    overflow: "Overflow!",
+    best: "New best!",
+    record: (score) => `Best ${score}`,
+    again: "Tap to play again",
+  },
+  guide: {
+    howTo: "How to play",
+    tips: "Tips",
+    others: "Other games",
+    top: "Back to the game",
+  },
+  footer: {
+    bio: "Backend and web developer making open source software and developer tools.",
+    nav: "Author links",
+    blog: "Blog (Conao3 Notes)",
+    portfolio: "Portfolio",
+    portfolioHref: "https://s.conao3.com/en/portfolio/",
+    tools: "Public tools",
+    contributions: "OSS contributions",
+    contributionsHref: "https://s.conao3.com/en/contributions/",
+  },
+}
+
+export const COPY: Record<Lang, Copy> = { ja, en }
+
+export const formatScore = (score: number): string => score.toLocaleString("en-US")
