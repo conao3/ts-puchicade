@@ -1,9 +1,11 @@
 import { ArrowUp } from "lucide-react"
+import { AdSlot } from "./AdSlot.tsx"
 import { GameCard } from "./GameCard.tsx"
 import { Cabinet } from "./cabinet/Cabinet.tsx"
 import { COPY } from "./copy.ts"
 import { GAMES } from "./games/registry.ts"
 import type { GameEntry } from "./games/registry.ts"
+import { ADSENSE_CLIENT, ADSENSE_SLOTS } from "./site.ts"
 import type { Lang } from "./site.ts"
 
 export function GamePage({ game, lang }: { game: GameEntry; lang: Lang }) {
@@ -40,6 +42,7 @@ export function GamePage({ game, lang }: { game: GameEntry; lang: Lang }) {
           <ArrowUp aria-hidden size={16} strokeWidth={3} />
           {guide.top}
         </a>
+        <AdSlot client={ADSENSE_CLIENT} slot={ADSENSE_SLOTS.gameGuide} lang={lang} />
         <section aria-labelledby="others" className="mt-12">
           <h2 id="others" className="text-2xl font-black">
             {guide.others}

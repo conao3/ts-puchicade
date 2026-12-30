@@ -2,7 +2,7 @@ import { COPY } from "./copy.ts"
 import { GAMES, findGame } from "./games/registry.ts"
 import { ROUTES, otherLang, routePath } from "./routes.ts"
 import type { Route } from "./routes.ts"
-import { BRAND, LANGS, ORIGIN, REPOSITORY, SITE_BASE } from "./site.ts"
+import { ADSENSE_CLIENT, BRAND, LANGS, ORIGIN, REPOSITORY, SITE_BASE } from "./site.ts"
 import type { Lang } from "./site.ts"
 
 export const pageUrl = (route: Route): string => `${ORIGIN}${SITE_BASE}${routePath(route)}`
@@ -133,6 +133,12 @@ export function renderHead(route: Route): string {
     named("twitter:card", "summary_large_image"),
     named("twitter:site", "@conao_3"),
     named("twitter:creator", "@conao_3"),
+    ...(ADSENSE_CLIENT
+      ? [
+          named("google-adsense-account", ADSENSE_CLIENT),
+          `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${escape(ADSENSE_CLIENT)}" crossorigin="anonymous"></script>`,
+        ]
+      : []),
     `<script type="application/ld+json">${JSON.stringify(structuredData(route)).replaceAll("<", "\\u003c")}</script>`,
   ].join("\n    ")
 }

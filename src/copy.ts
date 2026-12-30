@@ -24,6 +24,7 @@ const ja = {
   langName: "日本語",
   blog: "ブログ",
   by: "by conao3",
+  adLabel: "広告",
   bar: {
     back: "一覧",
     backLabel: "ゲーム一覧へ戻る",
@@ -57,6 +58,8 @@ const ja = {
     blog: "ブログ (Conao3 Notes)",
     portfolio: "ポートフォリオ",
     portfolioHref: "https://s.conao3.com/ja/portfolio/",
+    privacy: "プライバシーポリシー",
+    privacyHref: "https://s.conao3.com/ja/privacy/",
     tools: "公開ツール一覧",
     contributions: "OSS 貢献",
     contributionsHref: "https://s.conao3.com/ja/contributions/",
@@ -89,6 +92,7 @@ const en: Copy = {
   langName: "English",
   blog: "Blog",
   by: "by conao3",
+  adLabel: "Advertisements",
   bar: {
     back: "Games",
     backLabel: "Back to all games",
@@ -122,6 +126,8 @@ const en: Copy = {
     blog: "Blog (Conao3 Notes)",
     portfolio: "Portfolio",
     portfolioHref: "https://s.conao3.com/en/portfolio/",
+    privacy: "Privacy Policy",
+    privacyHref: "https://s.conao3.com/en/privacy/",
     tools: "Public tools",
     contributions: "OSS contributions",
     contributionsHref: "https://s.conao3.com/en/contributions/",

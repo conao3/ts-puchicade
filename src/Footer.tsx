@@ -76,6 +76,11 @@ export function Footer({ route }: { route: Route }) {
             </Link>
           </li>
           <li>
+            <Link href={f.privacyHref} className="underline underline-offset-2 hover:text-ink">
+              {f.privacy}
+            </Link>
+          </li>
+          <li>
             <LangLink route={route} className="underline underline-offset-2 hover:text-ink" />
           </li>
         </ul>

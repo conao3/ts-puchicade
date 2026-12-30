@@ -1,5 +1,6 @@
 import { ArrowUpRight } from "lucide-react"
 import { Link } from "react-aria-components"
+import { AdSlot } from "./AdSlot.tsx"
 import { GameCard, Tags } from "./GameCard.tsx"
 import { LangLink } from "./LangLink.tsx"
 import mark from "./assets/mark.webp"
@@ -8,6 +9,7 @@ import { COPY } from "./copy.ts"
 import { GAMES } from "./games/registry.ts"
 import { routePath } from "./routes.ts"
 import type { Route } from "./routes.ts"
+import { ADSENSE_CLIENT, ADSENSE_SLOTS } from "./site.ts"
 
 export function Portal({ route }: { route: Route }) {
   const { lang } = route
@@ -66,6 +68,7 @@ export function Portal({ route }: { route: Route }) {
             </div>
           </article>
         </section>
+        <AdSlot client={ADSENSE_CLIENT} slot={ADSENSE_SLOTS.portal} lang={lang} />
       </div>
     </>
   )

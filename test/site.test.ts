@@ -8,7 +8,7 @@ import { GAMES } from "../src/games/registry.ts"
 import { renderFiles } from "../src/prerender.tsx"
 import { ROUTES, parseRoute, routeFile, routePath } from "../src/routes.ts"
 import { cardName, pageText, pageUrl } from "../src/seo.ts"
-import { LANGS, ORIGIN, SITE_BASE } from "../src/site.ts"
+import { ADSENSE_CLIENT, LANGS, ORIGIN, SITE_BASE } from "../src/site.ts"
 
 const root = join(import.meta.dirname, "..")
 const read = (path: string) => readFileSync(join(root, path), "utf8")
@@ -117,8 +117,29 @@ describe.each(ROUTES.map((route) => [routePath(route) || "/", route] as const))(
       else expect(links).toContain(COPY[route.lang].pekora.href)
       expect(html).not.toContain('class="best"')
     })
+
+    it("links to the privacy policy in the page language", () => {
+      const privacy = COPY[route.lang].footer
+      const expected =
+        route.lang === "ja"
+          ? ["https://s.conao3.com/ja/privacy/", "プライバシーポリシー"]
+          : ["https://s.conao3.com/en/privacy/", "Privacy Policy"]
+      expect([privacy.privacyHref, privacy.privacy]).toEqual(expected)
+      const pattern = new RegExp(`<a [^>]*href="${expected[0]}"[^>]*>${expected[1]}</a>`)
+      expect(html).toMatch(pattern)
+    })
   },
 )
+
+describe("ads", () => {
+  it("has no ad slots or AdSense script while unconfigured", () => {
+    expect(ADSENSE_CLIENT).toBe("")
+    for (const [file, text] of files) {
+      expect(text, file).not.toContain("data-ad-slot")
+      expect(text, file).not.toContain("adsbygoogle")
+    }
+  })
+})
 
 describe("discovery files", () => {
   it("has distinct titles and descriptions", () => {
