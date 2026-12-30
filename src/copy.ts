@@ -14,7 +14,7 @@ const ja = {
   pekora: {
     name: "ぺこらを探せ",
     tagline: "9x9 の盤面から隠れた場所を推理するロジックパズル",
-    note: "Lean 4 で仮定法なし一意解を形式証明した 9x9 ロジックパズルです。勘に頼らず、必ず論理だけで解けます。",
+    note: "Lean 4 で仮定法なしの一意解を形式証明した 9x9 ロジックパズルです。勘に頼らず、論理だけで解けます。",
     tags: ["ロジックパズル", "別サイト"],
     href: "https://pekopuzzle.conao3.com/",
   },
@@ -36,6 +36,7 @@ const ja = {
     stage: (stage: number) => `最高は ${stage} 段目`,
     canvas: "ゲーム画面",
     how: "遊び方",
+    sound: "効果音",
   },
   result: {
     time: "時間切れ!",
@@ -69,8 +70,8 @@ const en: Copy = {
     heading: "Bite-sized browser arcade games",
     title: "Free Bite-Sized Browser Games, No Install",
     description:
-      "Free browser games that start as soon as the page opens: slice slimes into chains, fish through the ice for 60 seconds, or collapse a pile. No sign-up, no install.",
-    lead: "Small games that start as soon as the page opens and take about a minute a run. Play on a phone or a computer, with no sign-up and no install.",
+      "Free browser games that start right away: slice slimes to chain merges, fish through the ice for 60 seconds, or collapse a slime pile. No sign-up, no install.",
+    lead: "Small games that start as soon as the page opens and take about a minute per run. Play on a phone or computer, with no sign-up and no install.",
     tagline: "Open a page and play in one second",
     games: "Games",
     more: "More from the same author",
@@ -100,6 +101,7 @@ const en: Copy = {
     stage: (stage) => `Highest stage: ${stage}`,
     canvas: "Game screen",
     how: "How to play",
+    sound: "Sound",
   },
   result: {
     time: "Time's up!",

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import type { PointerEvent, RefObject } from "react"
 import type { GameEntry } from "../games/registry.ts"
 import { loadPlay } from "../games/modules.ts"
+import { unlockSound } from "../games/shared/sound.ts"
 import type { Lang } from "../site.ts"
 import { createMachine } from "./machine.ts"
 import type { Machine } from "./machine.ts"
@@ -23,13 +24,16 @@ export function pointerProps(machine: Machine) {
       if (event.button !== 0 || !event.isPrimary) return
       event.currentTarget.focus({ preventScroll: true })
       event.currentTarget.setPointerCapture(event.pointerId)
+      unlockSound()
       machine.pointerDown(event.pointerId, pointOf(event), event.pointerType === "mouse")
     },
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
       if (event.isPrimary) machine.pointerMove(event.pointerId, pointOf(event))
     },
-    onPointerUp: (event: PointerEvent<HTMLElement>) =>
-      machine.pointerUp(event.pointerId, pointOf(event)),
+    onPointerUp: (event: PointerEvent<HTMLElement>) => {
+      unlockSound()
+      machine.pointerUp(event.pointerId, pointOf(event))
+    },
     onPointerCancel: (event: PointerEvent<HTMLElement>) => machine.pointerLost(event.pointerId),
     onLostPointerCapture: (event: PointerEvent<HTMLElement>) =>
       machine.pointerLost(event.pointerId),
@@ -42,6 +46,7 @@ const isControl = (target: EventTarget | null) =>
 function listenToKeys(machine: Machine, isVisible: () => boolean): () => void {
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey || !isVisible()) return
+    unlockSound()
     const key = event.key.toLowerCase()
     if (key === "r") {
       if (!event.repeat) machine.restart()

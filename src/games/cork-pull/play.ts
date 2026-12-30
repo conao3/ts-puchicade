@@ -19,7 +19,7 @@ const WORDS = {
   en: {
     burst: "KABOOM!",
     pull: "Tap a white-ringed slime to pull it",
-    drop: "Tap where to drop it",
+    drop: "Tap a spot to drop it",
   },
 } satisfies Record<Lang, object>
 

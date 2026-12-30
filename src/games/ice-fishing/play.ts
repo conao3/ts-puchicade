@@ -6,8 +6,8 @@ import { drawStrip } from "../shared/strip.ts"
 import { createTicker } from "../shared/ticker.ts"
 import { fitView, floorFor, toField } from "../shared/view.ts"
 import { feedFishing } from "./effects.ts"
-import { drawFish } from "./fish.ts"
-import { TOP_FISH, createFishing, girthOf, lengthOf, stepFishing } from "./rules.ts"
+import { drawFishIcon } from "./fish.ts"
+import { TOP_FISH, createFishing, stepFishing } from "./rules.ts"
 import type { FishInput, Fishing } from "./rules.ts"
 import { drawSeaScene } from "./scene.ts"
 
@@ -39,10 +39,10 @@ const WORDS = {
     gold: (times: number) => `GOLD x${times}`,
     ready: "Hold to dive, release to reel in",
     dive: "Release to start reeling",
-    snapped: "Line snapped! New bait coming",
+    snapped: "Line snapped! New line coming",
     landed: "Got it!",
     chase: "Catch one more match! It will fit",
-    dodge: "Dodge matching fish, get out!",
+    dodge: "Dodge matching fish, head for the hole!",
     thick: "Too fat for the hole! Break the ice",
     steer: "Slide sideways into a matching fish",
   },
@@ -79,16 +79,7 @@ function inputOf({ held, keys: down }: Input): FishInput {
   }
 }
 
-export function drawIcon(
-  ctx: CanvasRenderingContext2D,
-  stage: number,
-  x: number,
-  y: number,
-  r: number,
-): void {
-  const scale = Math.min((r * 2.7) / lengthOf(stage), (r * 1.7) / girthOf(stage))
-  drawFish(ctx, stage, { x, y, time: 0, pose: "swim", facing: 1, scale })
-}
+export const drawIcon = drawFishIcon
 
 export function open({ size: firstSize, seed, lang }: OpenOptions): Play {
   let size = firstSize

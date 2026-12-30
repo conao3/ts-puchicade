@@ -21,7 +21,7 @@ The published path is `https://s.conao3.com/games/`.
 | Game             | Path                  | One line                                                         |
 | ---------------- | --------------------- | ---------------------------------------------------------------- |
 | Split Blade      | `/games/split-blade/` | Slice a big slime in two and shoot the halves into their matches |
-| Ice Hole Fishing | `/games/ice-fishing/` | Grow your catch on matching fish and smash the ice hole wider    |
+| Ice Hole Fishing | `/games/ice-fishing/` | Match fish to grow your catch and smash the ice hole wider       |
 | Cork Pull        | `/games/cork-pull/`   | Pull out the tiny cork that holds the big slimes apart           |
 
 Every page exists in Japanese (`/games/...`) and in English (`/games/en/...`). The list also links to [Find Pekora](https://pekopuzzle.conao3.com/?lang=en), a logic puzzle by the same author on its own site.
@@ -33,12 +33,12 @@ Every page exists in Japanese (`/games/...`) and in English (`/games/en/...`). T
 - `src/games/<slug>/play.ts` draws one run on a canvas and implements the `Play` type in `src/cabinet/play.ts`. It loads as a separate script, so the list page stays light.
 - `src/cabinet/` runs any game: pointers, keys, the clock, pausing while the canvas is off the screen, and the best score.
 - `vite build` writes complete HTML for every page. React then takes over the same markup.
-- Best scores stay in the browser under `games.<slug>.v1`. Data that cannot be read is never overwritten, and the first stored value is kept under `games.<slug>.v1.original`.
+- Best scores stay in the browser under `games.<slug>.v1`. Data that cannot be read is never overwritten, and the first stored value is kept under `games.<slug>.v1.original`. The sound button uses `games.sound.v1` in the same way.
 
 ## Adding a game
 
 1. Add one entry to `GAMES` in `src/games/registry.ts` with the text in both languages.
-2. Create `src/games/<slug>/play.ts`, which exports `open` and `drawIcon`, and `src/games/<slug>/thumbnail.svg` (480 x 300).
+2. Create `src/games/<slug>/play.ts`, which exports `open` and `drawIcon`, and `src/games/<slug>/thumbnail.webp` (800 x 500).
 3. Run `nix develop --command pnpm run assets` to draw the share images.
 4. Run the checks below. They fail when a page, an image, or a translation is missing.
 

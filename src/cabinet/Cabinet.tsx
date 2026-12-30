@@ -1,5 +1,5 @@
 import { useSelector } from "@tanstack/react-store"
-import { ArrowDown, ArrowLeft, RotateCcw } from "lucide-react"
+import { ArrowDown, ArrowLeft, RotateCcw, Volume2, VolumeX } from "lucide-react"
 import { useEffect, useRef } from "react"
 import { Button, Link } from "react-aria-components"
 import { COPY, formatScore } from "../copy.ts"
@@ -7,6 +7,8 @@ import type { Copy } from "../copy.ts"
 import { thumbnailOf } from "../games/modules.ts"
 import { GAMES } from "../games/registry.ts"
 import type { GameEntry } from "../games/registry.ts"
+import { loadMuted, mutedStore, setMuted } from "../games/shared/sound.ts"
+import { onSpritesLoaded } from "../games/shared/sprites.ts"
 import { LangLink } from "../LangLink.tsx"
 import { routePath } from "../routes.ts"
 import type { Lang } from "../site.ts"
@@ -32,10 +34,14 @@ function BestIcon({
 
   useEffect(() => {
     const ctx = canvas.current?.getContext("2d")
-    if (!ctx || !module) return
-    ctx.setTransform(2, 0, 0, 2, 0, 0)
-    ctx.clearRect(0, 0, ICON_PX, ICON_PX)
-    module.drawIcon(ctx, stage, ICON_PX / 2, ICON_PX / 2 + 1, 10.5)
+    if (!ctx || !module) return undefined
+    const draw = () => {
+      ctx.setTransform(2, 0, 0, 2, 0, 0)
+      ctx.clearRect(0, 0, ICON_PX, ICON_PX)
+      module.drawIcon(ctx, stage, ICON_PX / 2, ICON_PX / 2 + 1, 10.5)
+    }
+    draw()
+    return onSpritesLoaded(draw)
   }, [module, stage])
 
   return (
@@ -100,6 +106,28 @@ function Retry({ machine, t, onPress }: { machine: Machine; t: Copy; onPress: ()
   )
 }
 
+function SoundToggle({ t, backToGame }: { t: Copy; backToGame: () => void }) {
+  const muted = useSelector(mutedStore)
+  // The prerendered page cannot know the choice, so it is read after mounting.
+  useEffect(loadMuted, [])
+  const Icon = muted ? VolumeX : Volume2
+  return (
+    <Button
+      className="sound"
+      aria-label={t.bar.sound}
+      aria-pressed={!muted}
+      // On a slow phone the browser gives the focus to the button after the press.
+      preventFocusOnPress
+      onPress={({ pointerType }) => {
+        setMuted(!muted)
+        if (pointerType !== "keyboard" && pointerType !== "virtual") backToGame()
+      }}
+    >
+      <Icon aria-hidden size={18} strokeWidth={2.5} />
+    </Button>
+  )
+}
+
 function Result({ machine, t, timed }: { machine: Machine; t: Copy; timed: boolean }) {
   const over = useHud(machine, (hud) => hud.over)
   const score = useHud(machine, (hud) => hud.score)
@@ -120,10 +148,11 @@ function Result({ machine, t, timed }: { machine: Machine; t: Copy; timed: boole
 export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
   const t = COPY[lang]
   const { machine, module, canvas } = useCabinet(game, lang)
+  // A button would take the next key press if it kept the focus.
+  const backToGame = () => canvas.current?.focus({ preventScroll: true })
   const retry = () => {
     machine.restart()
-    // The button would take the next key press if it kept the focus.
-    canvas.current?.focus({ preventScroll: true })
+    backToGame()
   }
   return (
     <section id="play" className="cabinet">
@@ -144,7 +173,8 @@ export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
         <Meter machine={machine} t={t} />
         <Score machine={machine} t={t} />
         <BestIcon machine={machine} module={module} t={t} />
-        <nav aria-label={t.bar.others} className="ml-auto flex gap-1.5">
+        <SoundToggle t={t} backToGame={backToGame} />
+        <nav aria-label={t.bar.others} className="flex gap-1.5">
           {GAMES.filter(({ slug }) => slug !== game.slug).map(({ slug, copy, color }) => (
             <Link
               key={slug}

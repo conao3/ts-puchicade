@@ -1,12 +1,11 @@
 // Draw the share images and the icons that are committed in public/. Run it
 // with `nix develop --command pnpm run assets` after changing a game's name,
-// tagline, color or thumbnail, or the icon.
+// tagline or thumbnail, or the icon.
 import { execFile } from "node:child_process"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
-import { findGame } from "../src/games/registry.ts"
 import { ROUTES } from "../src/routes.ts"
 import type { Route } from "../src/routes.ts"
 import { cardName, pageText } from "../src/seo.ts"
@@ -16,12 +15,18 @@ const root = join(import.meta.dirname, "..")
 const fonts = process.env.PUCHICADE_FONTS
 if (!fonts) throw new Error("PUCHICADE_FONTS is not set. Run this in `nix develop`.")
 
-const INK = "#2a1b3d"
 const WIDTH = 1200
 const HEIGHT = 630
-const PICTURE = { x: 680, y: 100, width: 464, height: 290 }
-const TEXT_WIDTH = 500
-const BRAND_TOP = 528
+const TEXT = { x: 88, y: 100, width: 530, bottom: 440 }
+const BRAND = { left: 88, right: 1112, top: 492, icon: 72 }
+const TITLE_COLOR = "#f2f2f2"
+/** The picture of one game, and the three of the list. */
+const PICTURE = { x: 672, y: 104, width: 440, radius: 20 }
+const CASCADE = [
+  { x: 660, y: 74 },
+  { x: 660, y: 267 },
+  { x: 856, y: 170 },
+].map((at) => ({ ...at, width: 264, radius: 16 }))
 
 const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
 const uri = (data: Buffer, type: string) => `data:${type};base64,${data.toString("base64")}`
@@ -34,14 +39,20 @@ const segmenters = {
 const widthOf = (text: string) =>
   Array.from(text).reduce((sum, letter) => sum + (letter > "\u2e80" ? 1 : 0.6), 0)
 
+const KATAKANA = /^[ァ-ヴー]+$/u
+
 /** Break between words, and never put closing punctuation at the start of a line. */
 function wrap(text: string, lang: Route["lang"], ems: number): string[] {
   const words: string[] = []
   for (const { segment } of segmenters[lang].segment(text)) {
     const sticks = /^[、。!?,.:;%)」-]/u.test(segment) || /^[ぁ-んー]+$/u.test(segment)
+    const last = words.at(-1) ?? ""
     // Keep "Bite-sized" and a number with its unit together.
-    const open = /(-|\d ?)$/.test(words.at(-1) ?? "")
-    if (words.length > 0 && (sticks || open)) words[words.length - 1] += segment
+    const open = /(-|\d ?)$/.test(last)
+    // The segmenter cuts some loanwords in two, and a suffix such as 集 belongs to its word.
+    const loan =
+      KATAKANA.test(last) && (KATAKANA.test(segment) || /^\p{Script=Han}$/u.test(segment))
+    if (words.length > 0 && (sticks || open || loan)) words[words.length - 1] += segment
     else words.push(segment)
   }
   const lines = [""]
@@ -57,72 +68,112 @@ type Block = { size: number; step: number; lines: string[] }
 
 /** Lines at this size, or null when a line is too wide. */
 function layOut(text: string, lang: Route["lang"], size: number, step: number): Block | null {
-  const lines = wrap(text, lang, TEXT_WIDTH / size)
-  return lines.every((line) => widthOf(line) * size <= TEXT_WIDTH) ? { size, step, lines } : null
+  let ems = TEXT.width / size
+  let lines = wrap(text, lang, ems)
+  if (lines.some((line) => widthOf(line) > ems)) return null
+  // Narrow the column while the number of lines stays, so that no word is left alone at the end.
+  for (;;) {
+    ems -= 0.25
+    const next = wrap(text, lang, ems)
+    if (next.length > lines.length || next.some((line) => widthOf(line) > ems)) break
+    lines = next
+  }
+  return { size, step, lines }
 }
 
 const drawLines = ({ lines, step }: Block, top: number) =>
   lines
-    .map((line, index) => `<text x="60" y="${top + index * step}">${escape(line)}</text>`)
+    .map((line, index) => `<text x="${TEXT.x}" y="${top + index * step}">${escape(line)}</text>`)
     .join("")
 
 /** The largest name that leaves room for the tagline. */
 function arrange(route: Route): string {
   const { heading, tagline } = pageText(route)
   const lead = layOut(tagline, route.lang, 30, 48)
-  for (const size of [84, 76, 68, 62, 56, 50]) {
-    const title = layOut(heading, route.lang, size, size * 1.25)
+  for (const size of [72, 66, 60, 56, 52, 48]) {
+    const title = layOut(heading, route.lang, size, size * 1.3)
     if (!title || !lead) continue
-    const top = 90 + size
-    const leadTop = top + (title.lines.length - 1) * title.step + 44 + lead.size
-    if (leadTop + (lead.lines.length - 1) * lead.step > BRAND_TOP - 30) continue
-    return `<g font-size="${size}" font-weight="700">${drawLines(title, top)}</g>
-<g font-size="${lead.size}">${drawLines(lead, leadTop)}</g>`
+    const top = TEXT.y + size * 0.88
+    const leadTop = top + (title.lines.length - 1) * title.step + 40 + lead.size
+    if (leadTop + (lead.lines.length - 1) * lead.step > TEXT.bottom) continue
+    return `<g font-size="${size}" font-weight="700" fill="${TITLE_COLOR}">${drawLines(title, top)}</g>
+<g font-size="${lead.size}" fill="#b8c0cc">${drawLines(lead, leadTop)}</g>`
   }
   throw new Error(`The share image has no room for: ${heading}`)
 }
 
+const FRAME_COLORS = ["rgb(12, 173, 142)", "rgb(24, 142, 220)", "rgb(86, 129, 255)"]
+
+/** The corner of the cards on every site of conao3.com. It is a file of its own, so its ids stay its own. */
+function frame(width: number, height: number, flip: boolean): string {
+  const thickness = 38
+  const radius = 40
+  const fade = 0.25
+  const corner = thickness + radius
+  const path = `M 0 0 H ${width} V ${thickness} H ${corner} A ${radius} ${radius} 0 0 0 ${thickness} ${corner} V ${height} H 0 Z`
+  const stops = FRAME_COLORS.map(
+    (color, index) => `<stop offset="${index / (FRAME_COLORS.length - 1)}" stop-color="${color}"/>`,
+  ).join("")
+  const fades = `<stop offset="0" stop-color="#fff"/><stop offset="${1 - fade}" stop-color="#fff"/><stop offset="1" stop-color="#000"/>`
+  const turn = flip ? ` transform="rotate(180 ${width / 2} ${height / 2})"` : ""
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="${height}" x2="${width}" y2="0">${stops}</linearGradient><linearGradient id="fx" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${width}" y2="0">${fades}</linearGradient><linearGradient id="fy" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${height}">${fades}</linearGradient><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}"><rect width="${width}" height="${corner}" fill="url(#fx)"/><rect width="${corner}" height="${height}" fill="url(#fy)"/><rect width="${corner}" height="${corner}" fill="#fff"/></mask></defs><path d="${path}" fill="url(#g)" mask="url(#m)"${turn}/></svg>`
+  return uri(Buffer.from(svg), "image/svg+xml")
+}
+
 type Pictures = { icon: string; mark: string; thumbnails: Map<string, string> }
+type Spot = { x: number; y: number; width: number; radius: number }
+
+function picture(href: string, { x, y, width, radius }: Spot, id: string): string {
+  const height = (width * 5) / 8
+  const box = `x="${x}" y="${y}" width="${width}" height="${height}" rx="${radius}"`
+  return `<clipPath id="${id}"><rect ${box}/></clipPath>
+<rect ${box} fill="#000" filter="url(#shadow)"/>
+<image href="${href}" x="${x}" y="${y}" width="${width}" height="${height}" clip-path="url(#${id})"/>
+<rect ${box} fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="3"/>`
+}
 
 function card(route: Route, { icon, mark, thumbnails }: Pictures): string {
-  const game = findGame(route.slug)
-  const picture = (href: string, x: number, y: number, width: number, id: string) => {
-    const height = (width * 5) / 8
-    const box = `x="${x}" y="${y}" width="${width}" height="${height}" rx="22"`
-    return `<clipPath id="${id}"><rect ${box}/></clipPath><image href="${href}" x="${x}" y="${y}" width="${width}" height="${height}" clip-path="url(#${id})"/><rect ${box} fill="none" stroke="${INK}" stroke-width="7"/>`
-  }
   const own = thumbnails.get(route.slug ?? "")
   const pictures = own
-    ? picture(own, PICTURE.x, PICTURE.y, PICTURE.width, "own")
-    : [...thumbnails.values()]
-        .slice(0, 3)
-        .map((href, index) =>
-          picture(href, [680, 870, 660][index]!, [36, 170, 304][index]!, 300, `p${index}`),
-        )
-        .join("")
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" font-family="Noto Sans CJK JP" fill="${INK}">
-<rect width="${WIDTH}" height="${HEIGHT}" fill="#fff3d6"/>
-<path d="M650 0H${WIDTH}V${HEIGHT}H580Z" fill="${game?.color ?? "#ffd98a"}"/>
+    ? picture(own, PICTURE, "own")
+    : CASCADE.map((spot, index) =>
+        picture([...thumbnails.values()][index]!, spot, `p${index}`),
+      ).join("")
+  const middle = BRAND.top + BRAND.icon / 2
+  const face = BRAND.left + BRAND.icon / 2
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" font-family="Noto Sans CJK JP">
+<filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity="0.75"/></filter>
+<rect width="${WIDTH}" height="${HEIGHT}" fill="rgb(17, 17, 17)"/>
+<image href="${frame(760, 420, false)}" x="0" y="0" width="760" height="420"/>
+<image href="${frame(400, 220, true)}" x="800" y="410" width="400" height="220"/>
 ${pictures}
 ${arrange(route)}
-<image href="${mark}" x="60" y="${BRAND_TOP}" width="58" height="58"/>
-<text x="132" y="571" font-size="38" font-weight="700">puchicade</text>
-<clipPath id="face"><circle cx="1002" cy="557" r="29"/></clipPath>
-<image href="${icon}" x="973" y="528" width="58" height="58" clip-path="url(#face)"/>
-<text x="1046" y="570" font-size="32" font-weight="700">conao3</text>
+<clipPath id="face"><circle cx="${face}" cy="${middle}" r="${BRAND.icon / 2}"/></clipPath>
+<image href="${icon}" x="${BRAND.left}" y="${BRAND.top}" width="${BRAND.icon}" height="${BRAND.icon}" clip-path="url(#face)"/>
+<g font-weight="700" fill="${TITLE_COLOR}">
+<text x="${BRAND.left + BRAND.icon + 22}" y="${middle + 13}" font-size="36">conao3</text>
+<text x="${BRAND.right}" y="${BRAND.top + 28}" font-size="38" text-anchor="end">puchicade</text>
+</g>
+<image href="${mark}" x="${BRAND.right - 252}" y="${BRAND.top - 8}" width="48" height="48"/>
+<text x="${BRAND.right}" y="${BRAND.top + 70}" font-size="26" fill="#afafaf" text-anchor="end">s.conao3.com/games</text>
 </svg>`
 }
 
 const work = await mkdtemp(join(tmpdir(), "puchicade-assets-"))
 try {
-  const svg = async (path: string) => uri(await readFile(join(root, path)), "image/svg+xml")
+  /** resvg gets every picture as PNG. */
+  const png = async (path: string) => {
+    const file = join(work, `${path.replaceAll("/", "-")}.png`)
+    await run("magick", [join(root, path), "-strip", file])
+    return uri(await readFile(file), "image/png")
+  }
   const slugs = ROUTES.flatMap(({ lang, slug }) => (lang === "ja" && slug ? [slug] : []))
   const pictures: Pictures = {
     icon: uri(await readFile(join(root, "src/assets/icon.jpg")), "image/jpeg"),
-    mark: await svg("public/favicon.svg"),
+    mark: await png("src/assets/mark.webp"),
     thumbnails: new Map(
       await Promise.all(
-        slugs.map(async (slug) => [slug, await svg(`src/games/${slug}/thumbnail.svg`)] as const),
+        slugs.map(async (slug) => [slug, await png(`src/games/${slug}/thumbnail.webp`)] as const),
       ),
     ),
   }
@@ -146,10 +197,12 @@ try {
   )
   await run("magick", [...sizes, join(root, "public/favicon.ico")])
   // Apple shows transparent parts in black, so the background is opaque.
-  const touch = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#fff3d6"/><svg x="8" y="8" width="48" height="48" viewBox="0 0 64 64">${icon.replace(/^<svg[^>]*>|<\/svg>\s*$/g, "")}</svg></svg>`
-  const touchFile = await render("touch", touch, join(work, "touch.png"), "-w", "180")
   const appleIcon = join(root, "public/apple-touch-icon.png")
-  await run("magick", [touchFile, "-alpha", "off", "-strip", `PNG24:${appleIcon}`])
+  const fit = "-filter Lanczos -resize 154x154"
+  const place =
+    "-background #fff3d6 -gravity center -extent 180x180 -alpha remove -alpha off -strip"
+  const options = `${fit} ${place}`.split(" ")
+  await run("magick", [join(root, "src/assets/mark.webp"), ...options, `PNG24:${appleIcon}`])
   console.log(`Wrote ${ROUTES.length} share images and the icons to public/`)
 } finally {
   await rm(work, { recursive: true, force: true })

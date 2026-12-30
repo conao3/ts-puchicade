@@ -1,5 +1,6 @@
 import { MERGE_FREEZE_S, SKY_Y, jolt, popup, ring, scatter } from "../shared/fx.ts"
 import type { Fx } from "../shared/fx.ts"
+import { playCatch, playCork, playCrack, playMerge } from "../shared/sound.ts"
 import { FISH_COLORS } from "./fish.ts"
 import { HOLE_X, ICE_BOTTOM, ICE_TOP } from "./rules.ts"
 import type { FishEvent } from "./rules.ts"
@@ -24,6 +25,7 @@ export function feedFishing(
   const sky = { x: HOLE_X, y: SKY_Y }
   for (const event of events) {
     if (event.kind === "eat") {
+      playMerge(event.stage - 1)
       const color = event.gold ? "#ffd83d" : FISH_COLORS[event.stage - 1]!
       fx.freeze = MERGE_FREEZE_S
       jolt(fx, event.stage)
@@ -33,12 +35,15 @@ export function feedFishing(
         pull: -60,
       })
     } else if (event.kind === "bonk") {
+      playCork("nudge")
       jolt(fx, 5)
       ring(fx, event, 6, 48, "#ff7a5c", 0.3)
       popup(fx, "BONK!", { x: event.x, y: event.y - 8 }, 26, "#ffb199")
     } else if (event.kind === "nudge") {
+      playCork("nudge")
       ring(fx, event, 6, 26, "#d8f3ff", 0.25)
     } else if (event.kind === "crack") {
+      playCrack()
       fx.freeze = 0.07
       fx.shake = 14
       fx.flash = 0.6
@@ -50,10 +55,12 @@ export function feedFishing(
       ring(fx, hole, 20, 170, "#ffffff", 0.45)
       popup(fx, words.crack, sky, 38, "#ffffff")
     } else if (event.kind === "snap") {
+      playCrack(true)
       fx.shake = 9
       scatter(fx, event, 20, 240, ["#ff5c5c", "#ffffff"])
       popup(fx, words.snap, sky, 34, "#ff9b9b")
     } else if (event.kind === "land") {
+      playCatch(event.stage)
       scatter(fx, mouth, 12 + event.stage * 6, 170 + event.stage * 40, ["#d8f3ff", "#ffffff"])
       ring(fx, mouth, 14, 50 + event.stage * 16, event.bonus > 0 ? "#ffd83d" : "#ffffff")
       fx.freeze = MERGE_FREEZE_S
@@ -66,6 +73,7 @@ export function feedFishing(
         popup(fx, words.gold(event.bonus + 1), sky, 30, "#ffe45c")
       }
     } else if (event.kind === "splash") {
+      playCork("drop")
       scatter(fx, { x: event.x, y: ICE_BOTTOM }, 10, 160, ["#ffffff", "#bfe9ff"])
     } else {
       ring(fx, { x: HOLE_X, y: hookY }, 10, 90, "#ffffff")

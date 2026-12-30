@@ -1,12 +1,22 @@
 import { INK, drawFx } from "../shared/fx.ts"
 import type { Fx } from "../shared/fx.ts"
-import type { View } from "../shared/view.ts"
+import { loadSprite } from "../shared/sprites.ts"
+import type { Vec, View } from "../shared/view.ts"
 import { drawFish } from "./fish.ts"
 import { HOLE_X, ICE_BOTTOM, ICE_TOP, LAND_S, girthOf, holeWidth, lengthOf } from "./rules.ts"
 import type { Fishing } from "./rules.ts"
+import anglerUrl from "./sprites/angler.webp"
 
 type Ctx = CanvasRenderingContext2D
 type Span = { left: number; right: number; bottom: number }
+
+const anglerSprite = loadSprite(anglerUrl)
+const ANGLER_PX = 96
+/** The end of the rod in the picture, from its top left corner. */
+const ROD_TIP = { x: 241.1 / 256, y: 63.9 / 256 }
+/** The middle of the angler. The picture ends before the widest hole begins. */
+const ANGLER_X = HOLE_X - girthOf(6) / 2 - 52
+const ANGLER_FOOT = ICE_TOP + 5
 
 const FITS = "#7dffa0"
 const JAMS = "#ff9d4d"
@@ -144,7 +154,31 @@ function drawGuide(ctx: Ctx, game: Fishing): void {
   }
 }
 
-function drawAngler(ctx: Ctx, rod: { x: number; y: number }, x: number, time: number): void {
+type Angler = { sprite: HTMLImageElement | null; rod: Vec; breath: number }
+
+/** Where the line starts, on the rod of the picture or of the drawn angler. */
+function poseAngler(time: number): Angler {
+  const sprite = anglerSprite()
+  const breath = 1 + Math.sin(time * 2.6) * 0.015
+  if (!sprite) return { sprite, breath, rod: { x: HOLE_X, y: ICE_TOP - 82 } }
+  const rod = {
+    x: ANGLER_X + (ROD_TIP.x - 0.5) * ANGLER_PX,
+    y: ANGLER_FOOT - (1 - ROD_TIP.y) * ANGLER_PX * breath,
+  }
+  return { sprite, breath, rod }
+}
+
+function drawAngler(ctx: Ctx, { sprite, rod, breath }: Angler, time: number): void {
+  if (!sprite) {
+    drawPlainAngler(ctx, rod, HOLE_X - girthOf(6) / 2 - 34, time)
+    return
+  }
+  const height = ANGLER_PX * breath
+  ctx.imageSmoothingQuality = "high"
+  ctx.drawImage(sprite, ANGLER_X - ANGLER_PX / 2, ANGLER_FOOT - height, ANGLER_PX, height)
+}
+
+function drawPlainAngler(ctx: Ctx, rod: Vec, x: number, time: number): void {
   const y = ICE_TOP - 1
   ctx.save()
   ctx.translate(x, y)
@@ -200,7 +234,7 @@ function drawAngler(ctx: Ctx, rod: { x: number; y: number }, x: number, time: nu
   ctx.stroke()
 }
 
-function drawLineAndCatch(ctx: Ctx, game: Fishing, rod: { x: number; y: number }, fx: Fx): void {
+function drawLineAndCatch(ctx: Ctx, game: Fishing, rod: Vec, fx: Fx): void {
   const { hook } = game
   const { time } = fx
   const half = lengthOf(hook.stage) / 2
@@ -300,14 +334,13 @@ export function drawSeaScene(ctx: Ctx, view: View, game: Fishing, fx: Fx): void 
     })
     ctx.globalAlpha = 1
   }
-  const angler = HOLE_X - girthOf(6) / 2 - 34
-  const rod = { x: HOLE_X, y: ICE_TOP - 82 }
+  const angler = poseAngler(time)
   const above = hook.phase === "land" || hook.phase === "ready"
-  if (!above) drawLineAndCatch(ctx, game, rod, fx)
+  if (!above) drawLineAndCatch(ctx, game, angler.rod, fx)
   drawGuide(ctx, game)
   drawIce(ctx, game, span)
-  if (above) drawLineAndCatch(ctx, game, rod, fx)
-  drawAngler(ctx, rod, angler, time)
+  if (above) drawLineAndCatch(ctx, game, angler.rod, fx)
+  drawAngler(ctx, angler, time)
   drawFx(ctx, fx)
   ctx.restore()
 }

@@ -1,5 +1,13 @@
 import { INK } from "../shared/fx.ts"
+import { loadSprite } from "../shared/sprites.ts"
 import type { Vec } from "../shared/view.ts"
+import stage1 from "./sprites/stage-1.webp"
+import stage2 from "./sprites/stage-2.webp"
+import stage3 from "./sprites/stage-3.webp"
+import stage4 from "./sprites/stage-4.webp"
+import stage5 from "./sprites/stage-5.webp"
+import stage6 from "./sprites/stage-6.webp"
+import stage7 from "./sprites/stage-7.webp"
 
 export type Mood = "calm" | "eager" | "panic"
 export type Look = {
@@ -21,6 +29,10 @@ export const STAGE_COLORS = [
   "#ffc928",
 ] as const
 const DEEP = ["#d42f63", "#e06a12", "#eab20c", "#2fa843", "#1c7fd6", "#6f35d6", "#ef8a00"] as const
+
+const SPRITES = [stage1, stage2, stage3, stage4, stage5, stage6, stage7].map(loadSprite)
+/** Half the width of a picture against the radius of the body in it. */
+const SPRITE_REACH = 128 / 80
 
 type Ctx = CanvasRenderingContext2D
 
@@ -259,6 +271,53 @@ function drawFace(ctx: Ctx, stage: number, look: Look): void {
   ctx.stroke()
 }
 
+/** A warm light behind a creature that is about to merge. */
+function drawHalo(ctx: Ctx, r: number): void {
+  const halo = ctx.createRadialGradient(0, 0, r * 0.7, 0, 0, r * 1.4)
+  halo.addColorStop(0, "rgb(255 224 110 / 0.9)")
+  halo.addColorStop(1, "rgb(255 190 60 / 0)")
+  ctx.fillStyle = halo
+  ctx.beginPath()
+  ctx.arc(0, 0, r * 1.4, 0, Math.PI * 2)
+  ctx.fill()
+}
+
+/** A red ring and drops of sweat on a creature above the line. */
+function drawPanic(ctx: Ctx, r: number, time: number): void {
+  const pulse = 0.5 + 0.5 * Math.sin(time * 14)
+  ctx.strokeStyle = "#ff3b5c"
+  ctx.lineWidth = 2.5 + pulse * 2
+  ctx.beginPath()
+  ctx.arc(0, 0, r + 2 + pulse * 3, 0, Math.PI * 2)
+  ctx.stroke()
+  const size = Math.max(3.5, r * 0.15)
+  ctx.fillStyle = "#8fe3ff"
+  ctx.strokeStyle = INK
+  ctx.lineWidth = 1.4
+  for (const [across, up, delay] of [
+    [0.62, 0.78, 0],
+    [0.92, 0.42, 0.5],
+  ] as const) {
+    const fall = ((time * 1.6 + delay) % 1) * r * 0.22
+    const x = r * across
+    const y = fall - r * up
+    ctx.beginPath()
+    ctx.moveTo(x, y - size * 1.7)
+    ctx.quadraticCurveTo(x + size * 1.5, y + size, x, y + size)
+    ctx.quadraticCurveTo(x - size * 1.5, y + size, x, y - size * 1.7)
+    ctx.fill()
+    ctx.stroke()
+  }
+}
+
+function drawSprite(ctx: Ctx, sprite: HTMLImageElement, r: number, look: Look): void {
+  const span = 2 * r * SPRITE_REACH
+  if (look.mood === "eager") drawHalo(ctx, r)
+  ctx.imageSmoothingQuality = "high"
+  ctx.drawImage(sprite, -span / 2, -span / 2, span, span)
+  if (look.mood === "panic") drawPanic(ctx, r, look.time ?? 0)
+}
+
 /** Draw a stage by size, color, outline and pattern, without a number. */
 export function drawCreature(
   ctx: Ctx,
@@ -271,7 +330,14 @@ export function drawCreature(
   const stretch = look.stretch ?? 0
   ctx.save()
   ctx.translate(x, y)
-  ctx.scale(r * (1 - stretch), r * (1 + stretch))
+  ctx.scale(1 - stretch, 1 + stretch)
+  const sprite = SPRITES[stage - 1]?.()
+  if (sprite) {
+    drawSprite(ctx, sprite, r, look)
+    ctx.restore()
+    return
+  }
+  ctx.scale(r, r)
   ctx.lineJoin = "round"
   ctx.lineCap = "round"
   ctx.strokeStyle = INK

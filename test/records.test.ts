@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test"
-import { openRecord, recordKey } from "../src/cabinet/records.ts"
+import { SOUND_KEY, openRecord, openSoundChoice, recordKey } from "../src/cabinet/records.ts"
 import type { RecordStorage } from "../src/cabinet/records.ts"
 import { GAMES } from "../src/games/registry.ts"
 
@@ -101,5 +101,62 @@ describe("records", () => {
       record.add(RESULT)
       expect(record.current()).toMatchObject({ bestScore: 500, plays: 2 })
     }
+  })
+})
+
+describe("sound choice", () => {
+  it("starts with sound, and keeps the choice", () => {
+    const storage = memory()
+    const choice = openSoundChoice(storage, NOW)
+    expect(choice.muted()).toBe(false)
+    expect(storage.data.size).toBe(0)
+    choice.setMuted(true)
+    expect(JSON.parse(storage.data.get("games.sound.v1") ?? "")).toEqual({
+      muted: true,
+      updatedAt: NOW(),
+    })
+    expect(storage.data.has("games.sound.v1.original")).toBe(false)
+    expect(openSoundChoice(storage).muted()).toBe(true)
+  })
+
+  it("keeps the first stored choice before the first update, once", () => {
+    const first = saved({ muted: true, updatedAt: 5, later: "kept" })
+    const storage = memory({ [SOUND_KEY]: first })
+    const choice = openSoundChoice(storage, NOW)
+    expect(choice.muted()).toBe(true)
+    choice.setMuted(false)
+    choice.setMuted(true)
+    choice.setMuted(false)
+    expect(storage.data.get("games.sound.v1.original")).toBe(first)
+    expect(JSON.parse(storage.data.get(SOUND_KEY) ?? "")).toEqual({
+      muted: false,
+      updatedAt: NOW(),
+      later: "kept",
+    })
+  })
+
+  it.each([
+    "{broken",
+    "null",
+    "[]",
+    "",
+    saved({ muted: "yes", updatedAt: 5 }),
+    saved({ muted: true, updatedAt: -1 }),
+    saved({ muted: true }),
+  ])("never writes over a choice that it cannot read: %s", (raw) => {
+    const storage = memory({ [SOUND_KEY]: raw })
+    const choice = openSoundChoice(storage, NOW)
+    expect(choice.muted()).toBe(false)
+    choice.setMuted(true)
+    expect(choice.muted()).toBe(true)
+    choice.setMuted(false)
+    expect(choice.muted()).toBe(false)
+    expect([...storage.data]).toEqual([[SOUND_KEY, raw]])
+  })
+
+  it("works in memory without storage", () => {
+    const choice = openSoundChoice(null, NOW)
+    choice.setMuted(true)
+    expect(choice.muted()).toBe(true)
   })
 })

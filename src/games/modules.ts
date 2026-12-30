@@ -1,7 +1,7 @@
 import type { PlayModule } from "../cabinet/play.ts"
 
 const plays = import.meta.glob<PlayModule>("./*/play.ts")
-const thumbnails = import.meta.glob<string>("./*/thumbnail.svg", {
+const thumbnails = import.meta.glob<string>("./*/thumbnail.webp", {
   eager: true,
   query: "?url",
   import: "default",
@@ -14,7 +14,7 @@ export function loadPlay(slug: string): Promise<PlayModule> {
 }
 
 export function thumbnailOf(slug: string): string {
-  const url = thumbnails[`./${slug}/thumbnail.svg`]
-  if (!url) throw new Error(`src/games/${slug}/thumbnail.svg is missing`)
+  const url = thumbnails[`./${slug}/thumbnail.webp`]
+  if (!url) throw new Error(`src/games/${slug}/thumbnail.webp is missing`)
   return url
 }

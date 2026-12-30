@@ -44,7 +44,7 @@ describe("routes", () => {
   it("has the files that every registered game needs", () => {
     for (const { slug } of GAMES) {
       expect(slug).toMatch(/^[a-z]+(-[a-z]+)*$/)
-      for (const file of ["play.ts", "thumbnail.svg"]) {
+      for (const file of ["play.ts", "thumbnail.webp"]) {
         expect(existsSync(join(root, "src/games", slug, file)), `${slug}/${file}`).toBe(true)
       }
     }
@@ -63,7 +63,7 @@ describe.each(ROUTES.map((route) => [routePath(route) || "/", route] as const))(
     it("has one of each search tag", () => {
       expect(html).toContain(`<html lang="${route.lang}">`)
       expect(all(head, /<title>([^<]+)</g)).toEqual([text.title.replaceAll("&", "&amp;")])
-      expect(text.title).toMatch(/ \| Puchicade$/)
+      expect(text.title).toMatch(/ \| puchicade$/)
       expect(all(head, /<meta name="description" content="([^"]+)"/g)).toEqual([text.description])
       expect(text.description.length).toBeLessThanOrEqual(route.lang === "ja" ? 120 : 170)
       expect(all(head, /<link rel="canonical" href="([^"]+)"/g)).toEqual([pageUrl(route)])
@@ -193,7 +193,7 @@ describe("published text", () => {
     : ["src", "scripts", "public"].flatMap(inside)
   const texts = [
     ...sources
-      .filter((file) => !/\.(png|jpg|ico)$/.test(file))
+      .filter((file) => !/\.(png|jpg|ico|webp|mp3)$/.test(file))
       .map((file) => [file, read(file)] as const),
     ...files,
   ]

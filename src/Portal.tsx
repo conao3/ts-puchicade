@@ -2,8 +2,8 @@ import { ArrowUpRight } from "lucide-react"
 import { Link } from "react-aria-components"
 import { GameCard, Tags } from "./GameCard.tsx"
 import { LangLink } from "./LangLink.tsx"
-import mark from "./assets/mark.svg"
-import pekora from "./assets/pekora.svg"
+import mark from "./assets/mark.webp"
+import pekora from "./assets/pekora.webp"
 import { COPY } from "./copy.ts"
 import { GAMES } from "./games/registry.ts"
 import { routePath } from "./routes.ts"
@@ -52,7 +52,7 @@ export function Portal({ route }: { route: Route }) {
           </h2>
           <article className="card mt-4 md:flex-row">
             <div className="thumb bg-[#cfe6ff] md:w-72 md:border-r-3 md:border-b-0">
-              <img src={pekora} alt="" width={480} height={300} className="size-full" />
+              <img src={pekora} alt="" width={800} height={500} className="size-full" />
             </div>
             <div className="flex flex-1 flex-col justify-center gap-2 p-4 md:p-6">
               <h3 className="text-xl font-black">

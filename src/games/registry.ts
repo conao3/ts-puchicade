@@ -13,7 +13,7 @@ export type GameCopy = {
 
 /**
  * Pages, cards, share images, the sitemap and llms.txt all come from this list.
- * src/games/<slug>/ holds play.ts (the PlayModule) and thumbnail.svg.
+ * src/games/<slug>/ holds play.ts (the PlayModule) and thumbnail.webp.
  */
 export type GameEntry = {
   slug: string
@@ -56,14 +56,14 @@ export const GAMES: readonly GameEntry[] = [
           "A free browser game: swipe to slice a slime in two, then let the flying halves merge with slimes of the same size. Plays on phones and computers, no install.",
         controls: ["Swipe to slice", "Chain action"],
         howTo: [
-          "Swipe across a slime with a finger or the mouse, then release. It splits into two slimes one size smaller, which fly to both sides of the cut.",
-          "Two slimes of the same size merge into a bigger one when they touch. Merges in quick succession make a chain and score more.",
+          "Swipe across a slime with a finger or mouse, then release. It splits into two slimes one size smaller, which fly to both sides of the cut.",
+          "Two slimes of the same size merge into a bigger one when they touch. Quick merges in a row make a chain and score more.",
           "New slimes keep falling. The game ends when one stays above the red dashed line for 2.5 seconds.",
         ],
         tips: [
-          "You have 3 blades. A used blade comes back after a while, or at once when you make a merge.",
+          "You have 3 blades. A used blade comes back over time, or right away when you merge.",
           "A yellow arrow while you aim means a half will hit a slime it can merge with.",
-          "The smallest slimes cannot be sliced, and two halves of the same cut score nothing when they merge back.",
+          "The smallest slimes cannot be sliced, and two halves of the same cut score nothing when they merge back together.",
           "A slime that reaches the largest size explodes and blows the others away.",
         ],
       },
@@ -95,18 +95,18 @@ export const GAMES: readonly GameEntry[] = [
       },
       en: {
         name: "Ice Hole Fishing",
-        title: "Ice Hole Fishing: Land a Giant in 60 Seconds",
-        tagline: "Grow your catch on matching fish and smash the ice hole wider in 60 seconds",
+        title: "Ice Hole Fishing: Land a Giant Fish in 60 Seconds",
+        tagline: "Match fish to grow your catch and smash the ice hole wider in 60 seconds",
         description:
           "A free 60-second browser game: steer your catch into matching fish to grow it, smash the ice hole wider, and land a giant. Plays on phones and computers, no install.",
         controls: ["Hold to dive", "60-second score attack"],
         howTo: [
           "Hold the screen to let the line dive. Release to reel in from that depth.",
           "Slide left and right while reeling. Touch a fish that matches your catch to turn it into the next bigger fish.",
-          "A fish that fits the hole is landed and scores. A fish that is too big hits the ice, cracks the hole wider, and drops back one size smaller.",
+          "A fish that fits the hole is landed and scores. A fish that is too big hits the ice, cracks the hole wider, and drops back into the water one size smaller.",
         ],
         tips: [
-          "The line is frayed right after it cracks the ice. It snaps if your next fish is too big as well, so watch the size.",
+          "The line is frayed right after it cracks the ice. If your next fish is also too big, the line snaps, so watch the size.",
           "Cracking the ice brings out a golden fish. Match it while your catch is the same size to score more.",
           "Bigger fish knock you sideways. Smaller fish are pushed out of the way.",
           "On a keyboard, dive with Space and steer with the left and right arrow keys.",
@@ -147,13 +147,13 @@ export const GAMES: readonly GameEntry[] = [
         controls: ["Tap to pull", "Physics puzzle"],
         howTo: [
           "Tap a small slime with a white ring to pull it out of the pile. It moves to the pocket at the top.",
-          "Tap again to drop it from the pocket at that position.",
+          "Tap again to drop it there.",
           "Two slimes of the same size merge into a bigger one when they touch. The game ends when one stays above the red dashed line for 2.5 seconds.",
         ],
         tips: [
-          "Sparks mark a pair that almost touches. Pull the small slime between them to merge the pair.",
-          "Only the two smallest sizes come out. Move bigger slimes by taking away what holds them.",
-          "The pocket holds one slime. Drop it right above a match so that it merges at once.",
+          "Sparks mark a pair that is almost touching. Pull the small slime between them to merge the pair.",
+          "Only the two smallest sizes can be pulled. Move bigger slimes by taking away what holds them.",
+          "The pocket holds one slime. Drop it right above a match so it merges right away.",
           "A slime that reaches the largest size explodes and blows the others away.",
         ],
       },

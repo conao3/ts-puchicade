@@ -14,6 +14,11 @@ export type Theme = Record<"sky" | "deep" | "blob" | "inside" | "low" | "wall", 
 /** Draw on top of one creature. x includes its shake. */
 export type DrawOver = (body: Body, x: number) => void
 
+/** Distance from the inside of the wall to the reflection on it. */
+const GLASS_INSET = 5
+/** A creature this close to the floor casts a shadow on it. */
+const SHADOW_GAP = 14
+
 const wobbles = new WeakMap<Body, Wobble>()
 
 /** Turn a sudden change of speed into a jelly wobble. */
@@ -77,6 +82,40 @@ function drawVessel(ctx: Ctx, world: World, theme: Theme): void {
   ctx.strokeStyle = theme.wall
   ctx.lineWidth = 7
   ctx.stroke()
+  const shine = outline.map(({ x, y }) => ({
+    x: x + Math.sign(WIDTH / 2 - x) * GLASS_INSET,
+    // The top stays open.
+    y: y === 0 ? y : y - GLASS_INSET,
+  }))
+  traceVessel(ctx, shine)
+  ctx.strokeStyle = "rgb(255 255 255 / 0.55)"
+  ctx.lineWidth = 1.8
+  ctx.stroke()
+}
+
+/** Soft shadows where creatures rest on the floor of the vessel. */
+function drawContactShadows(ctx: Ctx, world: World): void {
+  for (const { nx, ny, offset } of world.vessel.planes) {
+    // Walls that stand up straight carry nothing.
+    if (ny > -0.5) continue
+    for (const { x, y, r } of world.bodies) {
+      const gap = x * nx + y * ny - offset - r
+      if (gap > SHADOW_GAP) continue
+      const depth = 1 - Math.max(0, gap) / SHADOW_GAP
+      ctx.save()
+      ctx.translate(x - nx * (r + gap - 2), y - ny * (r + gap - 2))
+      ctx.rotate(Math.atan2(nx, -ny))
+      ctx.scale(1, 0.16)
+      const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.95)
+      shadow.addColorStop(0, `rgb(6 2 24 / ${0.6 * depth})`)
+      shadow.addColorStop(1, "rgb(6 2 24 / 0)")
+      ctx.fillStyle = shadow
+      ctx.beginPath()
+      ctx.arc(0, 0, r * 0.95, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+    }
+  }
 }
 
 function drawLine(ctx: Ctx, world: World, time: number): void {
@@ -226,6 +265,7 @@ export function drawStackScene(ctx: Ctx, scene: StackScene): void {
   ctx.translate(view.left, view.top)
   ctx.scale(view.scale, view.scale)
   drawVessel(ctx, world, theme)
+  drawContactShadows(ctx, world)
   drawLine(ctx, world, fx.time)
   if (!world.over) drawSupply(ctx, world, fx.time)
   drawBodies(ctx, world, fx, dt, scene.over)

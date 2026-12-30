@@ -32,6 +32,12 @@ const SHORT_SEED = 5
 /** Game frames may take 50 ms at most, so 3 times faster frames play the same steps. */
 const FAST_CLOCK = `const next = requestAnimationFrame.bind(window); window.requestAnimationFrame = (draw) => next((now) => draw(now * 3));`
 
+/** Count the sounds that start, because nobody listens to this browser. */
+const COUNT_SOUNDS = `window.sounds = 0; const startSound = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...args) { window.sounds += 1; return startSound.apply(this, args) };`
+
+/** React Aria waits 80 ms for the click of a tap, and then clicks by itself. Without the wait, the real click is always late. */
+const LATE_CLICKS = `const wait = window.setTimeout; window.setTimeout = (run, ms, ...args) => (ms === 80 ? queueMicrotask(run) : wait(run, ms, ...args)); window.late = 0; let byItself = false; addEventListener("pointerdown", () => { byItself = false }, true); addEventListener("click", (e) => { if (!e.isTrusted) byItself = true; else if (byItself) window.late += 1 }, true);`
+
 const dist = join(import.meta.dirname, "../dist")
 const shots = process.argv[2]
 if (shots) await mkdir(shots, { recursive: true })
@@ -42,6 +48,9 @@ const TYPES: Record<string, string> = {
   ".css": "text/css",
   ".svg": "image/svg+xml",
   ".jpg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".mp3": "audio/mpeg",
   ".ico": "image/x-icon",
 }
 const server = createServer((request, response) => {
@@ -210,6 +219,11 @@ const HINT = `document.querySelector(".hint").textContent`
 const PLAYING = `${HINT} !== ""`
 const record = (slug: string) => `JSON.parse(localStorage.getItem("games.${slug}.v1"))`
 
+/** A lazy picture loads when it comes near the screen, so scroll to the footer before all of them. */
+const pictures = (selector: string) =>
+  `[...document.querySelectorAll('${selector}')].every((image) => image.complete && image.naturalWidth > 0)`
+const TO_FOOTER = `document.querySelector("footer").scrollIntoView({ behavior: "instant" })`
+
 const LAYOUT = `(() => {
   const root = document.documentElement
   const box = (e) => e.getBoundingClientRect()
@@ -303,13 +317,30 @@ async function playFishing(page: Page, touch: boolean) {
   assert.equal(await page.run("scrollY"), 0, "play does not scroll the page")
 }
 
+/** The button keeps the layout, gives the focus back to the game and is remembered. */
+async function checkSound(page: Page, name: string) {
+  const pressed = `document.querySelector(".sound").getAttribute("aria-pressed")`
+  const label = `document.querySelector(".sound").getAttribute("aria-label")`
+  const soundLabel = await page.run(label)
+  assert.ok(soundLabel.length > 0)
+  for (const on of ["false", "true"]) {
+    await page.click(".sound")
+    await page.until(`${pressed} === "${on}"`, `the sound button turns to ${on}`)
+    assert.equal(await page.run(label), soundLabel, `${name} keeps a steady toggle label`)
+    await page.until(`document.activeElement.className === "stage"`, `${name} focus`)
+    const { muted } = await page.run(`JSON.parse(localStorage.getItem("games.sound.v1"))`)
+    assert.equal(muted, on === "false", `${name} saves the sound choice`)
+    await checkLayout(page, `${name} sound ${on}`)
+  }
+}
+
 const retry = async (page: Page) => {
   await page.click(".again")
   await page.until(`${SCORE} === 0 && !document.querySelector(".result")`, "retry clears the score")
 }
 
 async function checkGames(size: Size): Promise<string> {
-  const page = await openPage(size)
+  const page = await openPage(size, COUNT_SOUNDS)
   const shares: number[] = []
   try {
     for (const { lang, slug } of ROUTES) {
@@ -318,10 +349,13 @@ async function checkGames(size: Size): Promise<string> {
       await page.goto(routePath({ lang, slug }), PLAYING)
       shares.push(await checkLayout(page, name))
       await page.shot(`${slug}-${lang}`)
+      await page.until(pictures("img:not([loading])"), `${name} shows its pictures`)
       if (lang === "en") continue
+      await checkSound(page, name)
       if (slug === "split-blade") await playBlade(page)
       if (slug === "cork-pull") await playCork(page)
       if (slug === "ice-fishing") await playFishing(page, size.touch)
+      await page.until("window.sounds > 0", `${name} plays sounds`)
       await retry(page)
       const saved = await page.run(record(slug))
       assert.equal(saved.plays, 1, `${name} counts the run`)
@@ -329,11 +363,12 @@ async function checkGames(size: Size): Promise<string> {
 
       await page.click(".how")
       await page.until(`scrollY > innerHeight * 0.5`, "the guide link scrolls")
-      await page.run(`document.querySelector("footer").scrollIntoView({ behavior: "instant" })`)
+      await page.run(TO_FOOTER)
       await page.until(
         `(({ top, width }) => top < innerHeight && width === document.documentElement.clientWidth)(document.querySelector("footer").getBoundingClientRect())`,
         "the footer is on the page",
       )
+      await page.until(pictures("img"), `${name} shows every picture`)
       await page.shot(`${slug}-full`, true)
     }
     assert.deepEqual(page.problems, [])
@@ -352,6 +387,9 @@ async function checkPortal(size: Size): Promise<string> {
         await page.run("document.documentElement.scrollWidth <= innerWidth"),
         "no side scroll",
       )
+      await page.run(TO_FOOTER)
+      await page.until(pictures("img"), "every picture of the list is shown")
+      await page.run("scrollTo({ top: 0, behavior: 'instant' })")
       await page.shot(path ? "home-en" : "home-ja", true)
     }
     // Move between pages without loading them again.
@@ -384,7 +422,9 @@ async function checkRecovery(size: Size): Promise<string> {
   const broken = "{broken"
   const page = await openPage(
     size,
-    `localStorage.setItem("games.cork-pull.v1", ${JSON.stringify(broken)});`,
+    ["games.cork-pull.v1", "games.sound.v1"]
+      .map((key) => `localStorage.setItem("${key}", ${JSON.stringify(broken)});`)
+      .join(""),
   )
   try {
     await page.goto("cork-pull/", PLAYING)
@@ -416,8 +456,15 @@ async function checkRecovery(size: Size): Promise<string> {
       await page.until(`${HINT} === ${JSON.stringify(pull)}`, `the next tap works after ${lost}`)
     }
     await retry(page)
-    assert.equal(await page.run(`localStorage.getItem("games.cork-pull.v1")`), broken)
-    assert.equal(await page.run(`localStorage.getItem("games.cork-pull.v1.original")`), null)
+    await page.click(".sound")
+    await page.until(
+      `document.querySelector(".sound").getAttribute("aria-pressed") === "false"`,
+      "the sound turns off without storage",
+    )
+    for (const key of ["games.cork-pull.v1", "games.sound.v1"]) {
+      assert.equal(await page.run(`localStorage.getItem("${key}")`), broken)
+      assert.equal(await page.run(`localStorage.getItem("${key}.original")`), null)
+    }
     assert.deepEqual(page.problems, [])
   } finally {
     await page.close()
@@ -442,6 +489,28 @@ async function checkEnd(size: Size): Promise<string> {
   return `${size.name}: the result and the restart work`
 }
 
+/** One tap presses once, even when the browser is slow to send its click. */
+async function checkLateClicks(size: Size): Promise<string> {
+  const page = await openPage(size, LATE_CLICKS)
+  try {
+    await page.goto("en/cork-pull/", PLAYING)
+    for (const [selector, state, expected] of [
+      [".sound", `document.querySelector(".sound").getAttribute("aria-pressed")`, "false"],
+      [".lang", "document.documentElement.lang", "ja"],
+    ] as const) {
+      await page.run("window.late = 0")
+      await page.click(selector)
+      await page.until("window.late === 1", `${selector} gets a late click`)
+      await sleep(100)
+      assert.equal(await page.run(state), expected, `one tap on ${selector} presses once`)
+    }
+    assert.deepEqual(page.problems, [])
+  } finally {
+    await page.close()
+  }
+  return `${size.name}: a late click does not press twice`
+}
+
 const started = performance.now()
 try {
   const phone = SIZES[2]!
@@ -452,6 +521,7 @@ try {
     checkPortal(desktop),
     checkRecovery(phone),
     checkEnd(phone),
+    checkLateClicks(phone),
   ])
   console.log(reports.join("\n"))
   const seconds = ((performance.now() - started) / 1000).toFixed(1)

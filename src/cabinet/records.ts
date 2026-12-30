@@ -17,14 +17,6 @@ export const recordKey = (slug: string): string => `games.${slug}.v1`
 
 const EMPTY: GameRecord = { bestScore: 0, bestStage: 0, plays: 0, updatedAt: 0 }
 
-type Stored = { raw: string | null; record: GameRecord }
-
-/** Throws when the stored text is not a record. */
-function read(storage: RecordStorage, slug: string): Stored {
-  const raw = storage.getItem(recordKey(slug))
-  return { raw, record: raw === null ? EMPTY : Schema.parse(JSON.parse(raw)) }
-}
-
 const merge = (record: GameRecord, { score, stage, plays }: Result, now: number): GameRecord => ({
   ...record,
   bestScore: Math.max(record.bestScore, score),
@@ -34,44 +26,73 @@ const merge = (record: GameRecord, { score, stage, plays }: Result, now: number)
 })
 
 /**
- * The best score of one game. Data that cannot be read stays as it is: the
- * record then lives in memory only.
+ * One value under one key. Data that cannot be read stays as it is: the value
+ * then lives in memory only.
  */
-export function openRecord(slug: string, storage: RecordStorage | null, now = Date.now) {
-  const key = recordKey(slug)
-  let record = EMPTY
+function openStored<T extends object>(
+  key: string,
+  schema: z.ZodType<T>,
+  first: T,
+  storage: RecordStorage | null,
+) {
+  let value = first
   let target = storage
 
-  /** Another tab may have written since, so every update starts from the stored record. */
-  const load = (): Stored | null => {
+  /** Another tab may have written since, so every update starts from the stored value. */
+  const load = (): { raw: string | null; value: T } | null => {
     if (!target) return null
     try {
-      return read(target, slug)
+      const raw = target.getItem(key)
+      return { raw, value: raw === null ? first : schema.parse(JSON.parse(raw)) }
     } catch {
       target = null
       return null
     }
   }
 
-  const stored = load()
-  if (stored) record = stored.record
+  value = load()?.value ?? first
 
   return {
-    current: (): GameRecord => record,
-    add: (result: Result): GameRecord => {
+    current: (): T => value,
+    update: (change: (latest: T) => T): T => {
       const latest = load()
-      record = merge(latest?.record ?? record, result, now())
-      if (!latest || !target) return record
+      value = change(latest?.value ?? value)
+      if (!latest || !target) return value
       try {
         const original = `${key}.original`
         if (latest.raw !== null && target.getItem(original) === null) {
           target.setItem(original, latest.raw)
         }
-        target.setItem(key, JSON.stringify(record))
+        target.setItem(key, JSON.stringify(value))
       } catch {
         target = null
       }
-      return record
+      return value
+    },
+  }
+}
+
+/** The best score of one game. */
+export function openRecord(slug: string, storage: RecordStorage | null, now = Date.now) {
+  const { current, update } = openStored(recordKey(slug), Schema, EMPTY, storage)
+  return {
+    current,
+    add: (result: Result): GameRecord => update((record) => merge(record, result, now())),
+  }
+}
+
+export const SOUND_KEY = "games.sound.v1"
+const SoundSchema = z.looseObject({ muted: z.boolean(), updatedAt: z.number().nonnegative() })
+export type SoundChoice = z.infer<typeof SoundSchema>
+
+/** Whether the player turned the sound off, for all games. */
+export function openSoundChoice(storage: RecordStorage | null, now = Date.now) {
+  const first: SoundChoice = { muted: false, updatedAt: 0 }
+  const { current, update } = openStored(SOUND_KEY, SoundSchema, first, storage)
+  return {
+    muted: (): boolean => current().muted,
+    setMuted: (muted: boolean): void => {
+      update((choice) => ({ ...choice, muted, updatedAt: now() }))
     },
   }
 }

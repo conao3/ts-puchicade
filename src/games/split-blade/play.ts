@@ -30,7 +30,7 @@ const WORDS = {
   },
   en: {
     burst: "KABOOM!",
-    empty: "Merge to reload a blade now!",
+    empty: "Merge to get a blade back!",
     aim: "Drag, then release to slice",
     idle: "Swipe across a slime to slice it",
   },

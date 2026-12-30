@@ -27,7 +27,7 @@ export function GameCard({ game, lang }: { game: GameEntry; lang: Lang }) {
   return (
     <article className="card">
       <div className="thumb" style={{ backgroundColor: game.color }}>
-        <img src={thumbnailOf(game.slug)} alt="" width={480} height={300} className="size-full" />
+        <img src={thumbnailOf(game.slug)} alt="" width={800} height={500} className="size-full" />
         {best > 0 && (
           <p className="best">
             {COPY[lang].best} <strong className="tabular-nums">{formatScore(best)}</strong>

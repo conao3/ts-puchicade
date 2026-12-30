@@ -1,4 +1,13 @@
+import { loadSprite } from "../shared/sprites.ts"
 import { girthOf, lengthOf } from "./rules.ts"
+import fish1 from "./sprites/fish-1.webp"
+import fish2 from "./sprites/fish-2.webp"
+import fish3 from "./sprites/fish-3.webp"
+import fish4 from "./sprites/fish-4.webp"
+import fish5 from "./sprites/fish-5.webp"
+import fish6 from "./sprites/fish-6.webp"
+
+const SPRITES = [fish1, fish2, fish3, fish4, fish5, fish6].map(loadSprite)
 
 type Ctx = CanvasRenderingContext2D
 type Skin = { back: string; belly: string; fin: string; ink: string }
@@ -268,6 +277,67 @@ function drawSpout(ctx: Ctx, l: number, g: number, time: number): void {
   }
 }
 
+function drawGlow(ctx: Ctx, l: number, g: number): void {
+  const glow = ctx.createRadialGradient(0, 0, g * 0.2, 0, 0, l * 0.72)
+  glow.addColorStop(0, "rgb(255 226 92 / 0.85)")
+  glow.addColorStop(1, "rgb(255 200 40 / 0)")
+  ctx.fillStyle = glow
+  ctx.fillRect(-l, -l, l * 2, l * 2)
+}
+
+function drawTwinkles(ctx: Ctx, l: number, g: number, time: number): void {
+  ctx.fillStyle = "#fffbe0"
+  for (let index = 0; index < 4; index += 1) {
+    const angle = index * 1.7 + time * 1.6
+    const reach = 3 + 2.5 * Math.sin(time * 7 + index * 2)
+    const x = Math.cos(angle) * l * 0.48
+    const y = Math.sin(angle) * g * 0.62
+    ctx.beginPath()
+    ctx.moveTo(x, y - reach)
+    ctx.lineTo(x + reach * 0.4, y)
+    ctx.lineTo(x, y + reach)
+    ctx.lineTo(x - reach * 0.4, y)
+    ctx.fill()
+  }
+}
+
+/** The smallest picture that covers the body, in its own proportions. */
+function spriteSize(sprite: HTMLImageElement, stage: number): { width: number; height: number } {
+  const scale = Math.max(
+    (lengthOf(stage) * 1.02) / sprite.naturalWidth,
+    (girthOf(stage) * 1.02) / sprite.naturalHeight,
+  )
+  return { width: sprite.naturalWidth * scale, height: sprite.naturalHeight * scale }
+}
+
+function drawSprite(ctx: Ctx, sprite: HTMLImageElement, stage: number, look: FishLook): void {
+  const { width, height } = spriteSize(sprite, stage)
+  const wag = look.pose === "swim" ? Math.sin(look.time * 8.5) * 0.035 : 0
+  ctx.scale(1 + wag, 1 - wag * 0.6)
+  if (look.gold) {
+    ctx.beginPath()
+    ctx.ellipse(0, 0, width * 0.56, height * 0.6, 0, 0, Math.PI * 2)
+    ctx.fillStyle = "rgb(255 213 79 / 0.4)"
+    ctx.fill()
+    ctx.strokeStyle = "#ffd54f"
+    ctx.lineWidth = 3
+    ctx.stroke()
+  }
+  ctx.imageSmoothingQuality = "high"
+  ctx.drawImage(sprite, -width / 2, -height / 2, width, height)
+  if (look.gold) drawTwinkles(ctx, width, height, look.time)
+}
+
+/** Draw a fish that fits in a box around x and y, for the growth strip and the score bar. */
+export function drawFishIcon(ctx: Ctx, stage: number, x: number, y: number, r: number): void {
+  const sprite = SPRITES[stage - 1]?.()
+  const { width, height } = sprite
+    ? spriteSize(sprite, stage)
+    : { width: lengthOf(stage), height: girthOf(stage) }
+  const scale = Math.min((r * 2.7) / width, (r * 1.9) / height)
+  drawFish(ctx, stage, { x, y, time: 0, pose: "swim", facing: 1, scale })
+}
+
 export function drawFish(ctx: Ctx, stage: number, look: FishLook): void {
   const l = lengthOf(stage)
   const g = girthOf(stage)
@@ -277,15 +347,15 @@ export function drawFish(ctx: Ctx, stage: number, look: FishLook): void {
   ctx.translate(look.x, look.y)
   if (look.pose === "hung") ctx.rotate(-Math.PI / 2)
   ctx.scale(look.pose === "swim" && look.facing < 0 ? -scale : scale, scale)
+  if (look.gold || stage === 6) drawGlow(ctx, l, g)
+  const sprite = SPRITES[stage - 1]?.()
+  if (sprite) {
+    drawSprite(ctx, sprite, stage, look)
+    ctx.restore()
+    return
+  }
   ctx.lineJoin = "round"
   ctx.lineCap = "round"
-  if (look.gold || stage === 6) {
-    const glow = ctx.createRadialGradient(0, 0, g * 0.2, 0, 0, l * 0.72)
-    glow.addColorStop(0, "rgb(255 226 92 / 0.85)")
-    glow.addColorStop(1, "rgb(255 200 40 / 0)")
-    ctx.fillStyle = glow
-    ctx.fillRect(-l, -l, l * 2, l * 2)
-  }
   ctx.strokeStyle = skin.ink
   ctx.lineWidth = Math.max(1.4, g * 0.03)
   drawFins(ctx, stage, l, g, skin.fin, Math.sin(look.time * 9) * g * 0.08)
@@ -303,20 +373,6 @@ export function drawFish(ctx: Ctx, stage: number, look: FishLook): void {
   ctx.stroke()
   ctx.restore()
   drawHead(ctx, stage, l, g, skin)
-  if (look.gold) {
-    ctx.fillStyle = "#fffbe0"
-    for (let index = 0; index < 4; index += 1) {
-      const angle = index * 1.7 + look.time * 1.6
-      const reach = 3 + 2.5 * Math.sin(look.time * 7 + index * 2)
-      const x = Math.cos(angle) * l * 0.48
-      const y = Math.sin(angle) * g * 0.62
-      ctx.beginPath()
-      ctx.moveTo(x, y - reach)
-      ctx.lineTo(x + reach * 0.4, y)
-      ctx.lineTo(x, y + reach)
-      ctx.lineTo(x - reach * 0.4, y)
-      ctx.fill()
-    }
-  }
+  if (look.gold) drawTwinkles(ctx, l, g, look.time)
   ctx.restore()
 }

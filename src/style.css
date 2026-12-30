@@ -124,6 +124,15 @@
     outline: 2px solid var(--color-hot);
   }
 
+  .sound {
+    @apply ml-auto flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-line/60 hover:bg-line;
+    touch-action: manipulation;
+  }
+
+  .sound[aria-pressed="false"] {
+    @apply text-mute;
+  }
+
   .switch {
     @apply block h-8 w-11 overflow-hidden rounded-lg border-2 border-ink;
     touch-action: manipulation;
