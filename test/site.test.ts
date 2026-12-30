@@ -8,7 +8,7 @@ import { GAMES } from "../src/games/registry.ts"
 import { renderFiles } from "../src/prerender.tsx"
 import { ROUTES, parseRoute, routeFile, routePath } from "../src/routes.ts"
 import { cardName, pageText, pageUrl } from "../src/seo.ts"
-import { ADSENSE_CLIENT, LANGS, ORIGIN, SITE_BASE } from "../src/site.ts"
+import { ADSENSE_CLIENT, ADSENSE_SLOTS, LANGS, ORIGIN, SITE_BASE } from "../src/site.ts"
 
 const root = join(import.meta.dirname, "..")
 const read = (path: string) => readFileSync(join(root, path), "utf8")
@@ -132,11 +132,23 @@ describe.each(ROUTES.map((route) => [routePath(route) || "/", route] as const))(
 )
 
 describe("ads", () => {
-  it("has no ad slots or AdSense script while unconfigured", () => {
-    expect(ADSENSE_CLIENT).toBe("")
-    for (const [file, text] of files) {
-      expect(text, file).not.toContain("data-ad-slot")
-      expect(text, file).not.toContain("adsbygoogle")
+  it("renders AdSense head tags and slot ids on public routes only", () => {
+    expect(ADSENSE_CLIENT).toBe("ca-pub-6967466971667895")
+    for (const route of ROUTES) {
+      const html = files.get(routeFile(route)) ?? ""
+      const slot = route.slug ? ADSENSE_SLOTS.gameGuide : ADSENSE_SLOTS.portal
+      expect(html).toContain(`name="google-adsense-account" content="${ADSENSE_CLIENT}"`)
+      expect(html).toContain(`adsbygoogle.js?client=${ADSENSE_CLIENT}`)
+      expect(html).toContain(`data-ad-client="${ADSENSE_CLIENT}"`)
+      expect(html).toContain(`data-ad-slot="${slot}"`)
+    }
+    for (const text of [
+      read("public/404.html"),
+      files.get("sitemap.xml") ?? "",
+      files.get("llms.txt") ?? "",
+    ]) {
+      expect(text).not.toContain("data-ad-slot")
+      expect(text).not.toContain("adsbygoogle")
     }
   })
 })

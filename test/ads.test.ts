@@ -14,10 +14,12 @@ const render = (client: string, slot: string, lang: Lang) =>
   renderToStaticMarkup(createElement(AdSlot, { client, slot, lang }))
 
 describe("ad configuration", () => {
-  it("stays empty until a valid client and slots are set", () => {
-    expect(ADSENSE_CLIENT).toBe("")
-    expect(ADSENSE_SLOTS).toEqual({ portal: "", gameGuide: "" })
+  it("configures a valid client and distinct slots", () => {
+    expect(ADSENSE_CLIENT).toBe("ca-pub-6967466971667895")
+    expect(ADSENSE_SLOTS).toEqual({ portal: "5207176632", gameGuide: "4920924538" })
+    expect(ADSENSE_SLOTS.portal).not.toBe(ADSENSE_SLOTS.gameGuide)
     expect(validAdsenseClient("")).toBe(true)
+    expect(validAdsenseClient(ADSENSE_CLIENT)).toBe(true)
     expect(validAdsenseClient(CLIENT)).toBe(true)
     expect(validAdsenseClient("ca-pub-123")).toBe(false)
     expect(validAdsenseClient("pub-1234567890123456")).toBe(false)

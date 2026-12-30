@@ -4,8 +4,11 @@ export const SITE_BASE = "/games/"
 export const REPOSITORY = "https://github.com/conao3/ts-puchicade"
 export const BRAND = "puchicade"
 
-export const ADSENSE_CLIENT = ""
-export const ADSENSE_SLOTS = { portal: "", gameGuide: "" } as const
+export const ADSENSE_CLIENT = "ca-pub-6967466971667895"
+export const ADSENSE_SLOTS = {
+  portal: "5207176632",
+  gameGuide: "4920924538",
+} as const
 
 export const validAdsenseClient = (client: string): boolean =>
   client === "" || /^ca-pub-\d{16}$/.test(client)
