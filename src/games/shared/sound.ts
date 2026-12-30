@@ -15,7 +15,7 @@ const LATE_MS = 250
 /** One frame can hold many events. The same clip again within this time is only louder. */
 const REPEAT_S = 0.03
 /** Steps of the major pentatonic scale in semitones, one per merge of a chain. */
-const SCALE = [0, 2, 4, 7, 9, 12, 14, 16] as const
+const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26] as const
 
 /** False in the prerendered page. loadMuted reads the stored choice after mounting. */
 export const mutedStore = new Store(false)
@@ -70,7 +70,15 @@ export function unlockSound(): void {
   }
 }
 
-async function play(clip: Clip, rate: number, volume: number): Promise<void> {
+const rateOf = (semitones: number): number => 2 ** (semitones / 12)
+
+/** Play a clip once per rate. The gap turns a chord into a quick run of notes. */
+async function play(
+  clip: Clip,
+  rates: number | readonly number[],
+  volume: number,
+  gap = 0,
+): Promise<void> {
   const loading = buffers.get(clip)
   if (!mixer || !loading || mutedStore.state) return
   const { context, out } = mixer
@@ -78,11 +86,16 @@ async function play(clip: Clip, rate: number, volume: number): Promise<void> {
   try {
     const [buffer] = await Promise.all([loading, context.resume()])
     if (performance.now() - asked > LATE_MS || mutedStore.state) return
-    if (context.currentTime - (lastStart.get(clip) ?? -1) < REPEAT_S) return
-    lastStart.set(clip, context.currentTime)
-    const source = new AudioBufferSourceNode(context, { buffer, playbackRate: rate })
-    source.connect(new GainNode(context, { gain: volume })).connect(out)
-    source.start()
+    const now = context.currentTime
+    // A run of notes and a single note of the same clip may sound together.
+    const sound = typeof rates === "number" ? clip : `${clip} run`
+    if (now - (lastStart.get(sound) ?? -1) < REPEAT_S) return
+    lastStart.set(sound, now)
+    for (const [index, playbackRate] of [rates].flat().entries()) {
+      const source = new AudioBufferSourceNode(context, { buffer, playbackRate })
+      source.connect(new GainNode(context, { gain: volume })).connect(out)
+      source.start(now + index * gap)
+    }
   } catch {
     // The clip did not load, or the browser stopped the audio.
   }
@@ -93,10 +106,16 @@ export const playSlash = (): void => void play("slash", 0.96 + Math.random() * 0
 /** Every merge of a chain sounds one step higher than the one before. */
 export function playMerge(chain: number): void {
   const step = SCALE[Math.min(Math.max(0, chain - 1), SCALE.length - 1)]!
-  void play("merge", 2 ** (step / 12), 0.62)
+  void play("merge", rateOf(step), 0.62)
 }
 
 export const playBurst = (): void => void play("burst", 1, 0.72)
+
+/** A bright chord for good timing. */
+export const playPerfect = (): void => void play("merge", [12, 16, 19].map(rateOf), 0.34, 0.035)
+
+/** A rising fanfare for a power spike or a treasure. */
+export const playFever = (): void => void play("catch", [0, 4, 7, 12].map(rateOf), 0.4, 0.075)
 
 const CORK = { pull: [1, 0.6], drop: [0.78, 0.48], nudge: [1.28, 0.3] } as const
 export function playCork(mode: keyof typeof CORK): void {

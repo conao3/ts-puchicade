@@ -1,10 +1,28 @@
 import { INK, drawFx } from "../shared/fx.ts"
 import type { Fx } from "../shared/fx.ts"
+import { GOLD, drawSparkle, drawSpikeGauge, drawStreakGauge } from "../shared/marks.ts"
 import { loadSprite } from "../shared/sprites.ts"
+import { WIDTH } from "../shared/view.ts"
 import type { Vec, View } from "../shared/view.ts"
 import { drawFish } from "./fish.ts"
-import { HOLE_X, ICE_BOTTOM, ICE_TOP, LAND_S, girthOf, holeWidth, lengthOf } from "./rules.ts"
-import type { Fishing } from "./rules.ts"
+import {
+  CURRENT_BAND,
+  FRENZY_S,
+  HOLE_X,
+  ICE_BOTTOM,
+  ICE_TOP,
+  LAND_S,
+  STREAK_S,
+  depthY,
+  girthOf,
+  holeWidth,
+  inCurrent,
+  isThreat,
+  lengthOf,
+  potOf,
+  streakRate,
+} from "./rules.ts"
+import type { Fish, Fishing } from "./rules.ts"
 import anglerUrl from "./sprites/angler.webp"
 
 type Ctx = CanvasRenderingContext2D
@@ -65,6 +83,117 @@ function drawWater(ctx: Ctx, game: Fishing, span: Span, time: number): void {
     ctx.quadraticCurveTo(x - sway, game.seaFloor - 22, x + sway, game.seaFloor - 34 - (x % 13))
     ctx.stroke()
   }
+}
+
+/** Letting go of a hold in this band is a perfect cast, so it brightens under the hook. */
+function drawCurrent(ctx: Ctx, game: Fishing, span: Span, time: number): void {
+  const [top, bottom] = CURRENT_BAND.map((depth) => depthY(game, depth))
+  const { hook } = game
+  const diving = hook.phase === "dive" && !hook.auto
+  const lit = diving && inCurrent(game, hook.y)
+  ctx.fillStyle = `rgb(190 255 244 / ${lit ? 0.4 : diving ? 0.2 : 0.09})`
+  ctx.fillRect(span.left, top!, span.right - span.left, bottom! - top!)
+  ctx.strokeStyle = lit ? GOLD : `rgb(220 255 250 / ${diving ? 0.65 : 0.28})`
+  ctx.lineWidth = lit ? 3 : 1.6
+  for (const edge of [top!, bottom!]) {
+    ctx.beginPath()
+    for (let x = span.left; x <= span.right + 12; x += 12) {
+      ctx.lineTo(x, edge + Math.sin(x * 0.05 + time * 3) * 2.5)
+    }
+    ctx.stroke()
+  }
+}
+
+/** Golden light in the water while the frenzy lasts. */
+function drawFrenzyWater(ctx: Ctx, game: Fishing, span: Span, time: number): void {
+  if (game.frenzyLeft <= 0) return
+  const width = span.right - span.left
+  const light = ctx.createLinearGradient(0, ICE_BOTTOM, 0, game.seaFloor)
+  light.addColorStop(0, `rgb(255 206 40 / ${0.7 + Math.sin(time * 6) * 0.1})`)
+  light.addColorStop(0.55, "rgb(255 190 40 / 0.12)")
+  light.addColorStop(1, "rgb(255 190 40 / 0)")
+  ctx.fillStyle = light
+  ctx.fillRect(span.left, ICE_BOTTOM, width, span.bottom - ICE_BOTTOM)
+  for (let index = 0; index < 12; index += 1) {
+    const at = {
+      x: span.left + ((index * 0.618) % 1) * width,
+      y: ICE_BOTTOM + 20 + ((index * 0.37 + time * 0.05) % 1) * (game.seaFloor - ICE_BOTTOM - 40),
+    }
+    drawSparkle(ctx, at, 4 + Math.sin(time * 5 + index) * 3, time + index, "#fff3b0")
+  }
+}
+
+/** A coral ring on a bigger fish that is about to hit the hook. */
+function drawWarning(ctx: Ctx, fish: Fish, time: number): void {
+  const pulse = 0.5 + Math.sin(time * 18) * 0.5
+  for (const [reach, alpha, width] of [
+    [10 + pulse * 5, 0.35, 8],
+    [4, 0.95, 3],
+  ] as const) {
+    ctx.strokeStyle = `rgb(255 92 92 / ${alpha})`
+    ctx.lineWidth = width
+    ctx.beginPath()
+    const rx = lengthOf(fish.stage) * 0.55 + reach
+    ctx.ellipse(fish.x, fish.y, rx, girthOf(fish.stage) * 0.6 + reach, 0, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+}
+
+function drawTreasure(ctx: Ctx, fish: Fish, time: number): void {
+  for (let index = 0; index < 6; index += 1) {
+    const angle = time * 1.8 + (index / 6) * Math.PI * 2
+    const at = {
+      x: fish.x + Math.cos(angle) * lengthOf(fish.stage) * 0.62,
+      y: fish.y + Math.sin(angle) * (girthOf(fish.stage) * 0.62 + 5),
+    }
+    const color = index % 2 === 0 ? GOLD : `hsl(${(time * 140 + index * 60) % 360} 95% 68%)`
+    drawSparkle(ctx, at, 7 + Math.sin(time * 8 + index) * 2, time * 2, color)
+  }
+}
+
+/** Points that the hung fish is worth, and that a snapped line would lose. */
+function drawPot(ctx: Ctx, game: Fishing, time: number): void {
+  const { hook } = game
+  if (hook.phase !== "rise" && hook.phase !== "knock") return
+  if (hook.bonus === 0 && hook.stage < 3) return
+  const text = potOf(game).toLocaleString("en-US")
+  const width = text.length * 9.5 + 18
+  const side = hook.x < HOLE_X ? 1 : -1
+  const reach = Math.max(girthOf(hook.stage), holeWidth(game)) / 2 + width / 2 + 10
+  const half = width / 2 + 2
+  const x = Math.max(half, Math.min(WIDTH - half, hook.x + side * reach))
+  const y = Math.max(ICE_BOTTOM + 20, hook.y - lengthOf(hook.stage) / 2 - 6)
+  const risky = hook.frayed && hook.stage >= game.hole
+  const alert = risky && Math.sin(time * 14) > 0
+  ctx.fillStyle = alert ? "#ff3d5e" : risky ? "#ffb02e" : "#fff3b0"
+  ctx.strokeStyle = INK
+  ctx.lineWidth = 2.5
+  ctx.beginPath()
+  ctx.roundRect(x - width / 2, y - 12, width, 24, 12)
+  ctx.fill()
+  ctx.stroke()
+  ctx.fillStyle = alert ? "#ffffff" : INK
+  ctx.font = "900 16px system-ui, sans-serif"
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.fillText(text, x, y + 1)
+}
+
+/** The gauges at the top: time left of the frenzy, and of a streak with its rate. */
+function drawGauges(ctx: Ctx, game: Fishing, time: number): void {
+  if (game.frenzyLeft > 0) drawSpikeGauge(ctx, game.frenzyLeft, FRENZY_S, time)
+  if (game.streak < 2 || game.streakLeft <= 0) return
+  drawStreakGauge(ctx, game.streakLeft / STREAK_S, "#ff9838")
+  ctx.font = "900 15px system-ui, sans-serif"
+  ctx.textAlign = "left"
+  ctx.textBaseline = "middle"
+  ctx.lineJoin = "round"
+  ctx.strokeStyle = INK
+  ctx.lineWidth = 4
+  const text = `x${streakRate(game.streak)}`
+  ctx.strokeText(text, WIDTH - 52, 18)
+  ctx.fillStyle = "#fff27a"
+  ctx.fillText(text, WIDTH - 52, 18)
 }
 
 function drawSky(ctx: Ctx, span: Span, top: number): void {
@@ -301,6 +430,8 @@ export function drawSeaScene(ctx: Ctx, view: View, game: Fishing, fx: Fx): void 
   }
   drawSky(ctx, span, -view.top / view.scale - 20)
   drawWater(ctx, game, span, time)
+  drawCurrent(ctx, game, span, time)
+  drawFrenzyWater(ctx, game, span, time)
   drawInvite(ctx, game, time)
   for (const fish of game.fish.toSorted((a, b) => b.stage - a.stage)) {
     const partner = hook.phase === "rise" && fish.stage === hook.stage
@@ -321,6 +452,7 @@ export function drawSeaScene(ctx: Ctx, view: View, game: Fishing, fx: Fx): void 
       ctx.stroke()
       ctx.globalAlpha = 1
     }
+    if (isThreat(game, fish)) drawWarning(ctx, fish, time)
     const y = fish.y + Math.sin(time * 2 + fish.id) * 2
     const fade = Math.min(1, fish.age * 6)
     ctx.globalAlpha = hook.phase === "dive" ? 0.55 * fade : fade
@@ -332,15 +464,18 @@ export function drawSeaScene(ctx: Ctx, view: View, game: Fishing, fx: Fx): void 
       facing: fish.vx,
       gold: fish.gold,
     })
+    if (fish.treasure) drawTreasure(ctx, fish, time)
     ctx.globalAlpha = 1
   }
   const angler = poseAngler(time)
   const above = hook.phase === "land" || hook.phase === "ready"
   if (!above) drawLineAndCatch(ctx, game, angler.rod, fx)
   drawGuide(ctx, game)
+  drawPot(ctx, game, time)
   drawIce(ctx, game, span)
   if (above) drawLineAndCatch(ctx, game, angler.rod, fx)
   drawAngler(ctx, angler, time)
+  drawGauges(ctx, game, time)
   drawFx(ctx, fx)
   ctx.restore()
 }

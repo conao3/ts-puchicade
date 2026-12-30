@@ -6,6 +6,8 @@ export type Reading = {
   score: number
   /** The highest stage of this run. */
   stage: number
+  /** The highest stage that the game has. */
+  maxStage: number
   /** Seconds left, or null in a game without a clock. */
   seconds: number | null
   /** 0 to 100, or null in a game that cannot overflow. */

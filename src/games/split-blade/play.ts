@@ -1,7 +1,8 @@
 import type { Lang } from "../../site.ts"
 import { distance } from "../../cabinet/play.ts"
 import type { OpenOptions, Play } from "../../cabinet/play.ts"
-import { createFx, paint, thaw, updateFx } from "../shared/fx.ts"
+import { createFx, paint, popup, thaw, updateFx } from "../shared/fx.ts"
+import { GOLD } from "../shared/marks.ts"
 import { seededRng } from "../shared/random.ts"
 import { drawStrip } from "../shared/strip.ts"
 import { createTicker } from "../shared/ticker.ts"
@@ -10,7 +11,7 @@ import type { Vec } from "../shared/view.ts"
 import { drawStageIcon } from "../stack/creature.ts"
 import { feedWorld } from "../stack/effects.ts"
 import { STEP_S, TOP_STAGE, dangerOf, stepWorld } from "../stack/world.ts"
-import type { World } from "../stack/world.ts"
+import type { World, WorldEvent } from "../stack/world.ts"
 import { createBlade, lockOn, nudgeTiny, slash } from "./rules.ts"
 import { drawBladeScene } from "./scene.ts"
 import type { Aim } from "./scene.ts"
@@ -24,12 +25,24 @@ const FLICK_MS = 200
 const WORDS = {
   ja: {
     burst: "臨界ドカン!",
+    fever: "フィーバー!",
+    risk: "ハイリスク!",
+    star: "スター x3!",
+    direct: "ダイレクト!",
+    double: "両断ロック! +150",
+    just: "ジャスト斬り! +100",
     empty: "合体で刃が即回復!",
     aim: "引いて離すと真っ二つ",
     idle: "スライムをなぞってスパッと斬る",
   },
   en: {
     burst: "KABOOM!",
+    fever: "FEVER!",
+    risk: "HIGH RISK!",
+    star: "STAR x3!",
+    direct: "DIRECT!",
+    double: "DOUBLE LOCK! +150",
+    just: "JUST SLASH! +100",
     empty: "Merge to get a blade back!",
     aim: "Drag, then release to slice",
     idle: "Swipe across a slime to slice it",
@@ -56,8 +69,15 @@ export function open({ size: firstSize, seed, lang }: OpenOptions): Play {
 
   const view = () => fitView(size, world.vessel.floorY)
   const field = (at: Vec) => toField(view(), at)
-  const feed = (events: Parameters<typeof feedWorld>[1]) =>
-    feedWorld(fx, events, WORDS[lang()].burst)
+  const feed = (events: readonly WorldEvent[]) => {
+    const words = WORDS[lang()]
+    feedWorld(fx, events, words)
+    for (const event of events) {
+      if (event.kind !== "perfect") continue
+      const y = event.y - event.r - (event.label === "just" ? 24 : 0)
+      popup(fx, words[event.label], { x: event.x, y }, 22, GOLD)
+    }
+  }
 
   const finish = (enough: boolean) => {
     const done = aim
@@ -106,6 +126,7 @@ export function open({ size: firstSize, seed, lang }: OpenOptions): Play {
       return {
         score: world.score,
         stage: world.best,
+        maxStage: TOP_STAGE,
         seconds: null,
         danger: dangerOf(world),
         hint: world.blades <= 0 ? words.empty : aim ? words.aim : words.idle,

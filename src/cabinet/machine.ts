@@ -1,20 +1,27 @@
 import { Store, shallow } from "@tanstack/store"
 import type { Size, Vec } from "../games/shared/view.ts"
 import type { Lang } from "../site.ts"
+import { closePace, ghostDeltaAt, notePace } from "./pace.ts"
 import type { Drag, Play, PlayModule, Reading } from "./play.ts"
 import { browserStorage, openRecord } from "./records.ts"
 
 const MAX_FRAME_S = 0.05
 /** Ignore taps right after the end, so that the result can be read. */
-const RESULT_GUARD_S = 0.6
+const RESULT_GUARD_S = 0.35
 
-export type Hud = Reading & { record: number }
+export type Hud = Reading & {
+  record: number
+  /** The best score before this run. */
+  prevRecord: number
+  /** Points ahead of the best run at the same time, or null without a ghost to race. */
+  ghostDelta: number | null
+}
 
 const newSeed = (): number => crypto.getRandomValues(new Uint32Array(1))[0]!
 
 /** Runs one game after another, and connects them to the page. */
 export function createMachine(slug: string, start: Reading, firstLang: Lang) {
-  const hud = new Store<Hud>({ ...start, record: 0 })
+  const hud = new Store<Hud>({ ...start, record: 0, prevRecord: 0, ghostDelta: null })
   const keys = new Set<string>()
   let lang = firstLang
   let size: Size = { width: 390, height: 580 }
@@ -25,10 +32,22 @@ export function createMachine(slug: string, start: Reading, firstLang: Lang) {
   let touched = false
   let counted = false
   let overSeconds = 0
+  let prevRecord = 0
+  let prevPace: readonly number[] = []
+  let pace: number[] = []
+  /** Seconds since the first press of this run. */
+  let activeSeconds = 0
 
   const publish = () => {
     if (!play) return
-    const next: Hud = { ...play.read(lang), record: record?.current().bestScore ?? 0 }
+    const reading = play.read(lang)
+    const racing = touched && !reading.over
+    const next: Hud = {
+      ...reading,
+      record: record?.current().bestScore ?? 0,
+      prevRecord,
+      ghostDelta: racing ? ghostDeltaAt(prevPace, activeSeconds, reading.score) : null,
+    }
     if (!shallow(next, hud.state)) hud.setState(() => next)
   }
 
@@ -38,7 +57,8 @@ export function createMachine(slug: string, start: Reading, firstLang: Lang) {
     const { score, stage } = play.read(lang)
     const { bestScore, bestStage } = record.current()
     if (counted && score <= bestScore && stage <= bestStage) return
-    record.add({ score, stage, plays: counted ? 0 : 1 })
+    const result = { score, stage, plays: counted ? 0 : 1 }
+    record.add(score > 0 ? { ...result, pace: closePace(pace, score) } : result)
     counted = true
   }
 
@@ -54,8 +74,17 @@ export function createMachine(slug: string, start: Reading, firstLang: Lang) {
     touched = false
     counted = false
     overSeconds = 0
+    activeSeconds = 0
+    pace = []
+    prevRecord = record?.current().bestScore ?? 0
+    prevPace = record?.current().bestPace ?? []
     play = module?.open({ size, seed: newSeed(), lang: () => lang }) ?? null
     publish()
+  }
+
+  /** Restart from the result, unless it has just appeared. */
+  const retry = () => {
+    if (!hud.state.over || overSeconds > RESULT_GUARD_S) restart()
   }
 
   return {
@@ -74,6 +103,7 @@ export function createMachine(slug: string, start: Reading, firstLang: Lang) {
     commit,
     cancel,
     restart,
+    retry,
     setLang: (next: Lang) => {
       lang = next
       publish()
@@ -86,7 +116,7 @@ export function createMachine(slug: string, start: Reading, firstLang: Lang) {
     pointerDown: (id: number, at: Vec, mouse: boolean) => {
       if (!play) return
       if (hud.state.over) {
-        if (overSeconds > RESULT_GUARD_S) restart()
+        retry()
         return
       }
       if (press) play.cancel()
@@ -108,9 +138,17 @@ export function createMachine(slug: string, start: Reading, firstLang: Lang) {
     pointerLost: (id: number) => {
       if (press?.id === id) cancel()
     },
-    /** Returns true when the game uses the key. */
-    key: (key: string, down: boolean): boolean => {
-      if (!module?.keys?.has(key)) return false
+    /** Returns true when the game or its result uses the key. */
+    key: (key: string, down: boolean, repeat = false): boolean => {
+      const used = module?.keys?.has(key) ?? false
+      if (hud.state.over) {
+        // A key held since the run ended repeats, and must not skip the result.
+        const fresh = down && !repeat
+        if (fresh && key === "enter") restart()
+        if (fresh && key === " ") retry()
+        return used || key === "enter" || key === " "
+      }
+      if (!used) return false
       if (down) {
         keys.add(key)
         touched = true
@@ -126,7 +164,12 @@ export function createMachine(slug: string, start: Reading, firstLang: Lang) {
         overSeconds += seconds
       } else {
         play.step(seconds, { held: press !== null, keys })
-        if (play.read(lang).over) {
+        const { score, over } = play.read(lang)
+        if (touched) {
+          activeSeconds += seconds
+          notePace(pace, activeSeconds, score)
+        }
+        if (over) {
           cancel()
           commit()
         }

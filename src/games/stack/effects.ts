@@ -1,10 +1,52 @@
-import { MERGE_FREEZE_S, jolt, popup, ring, scatter, streak } from "../shared/fx.ts"
+import { MERGE_FREEZE_S, SKY_Y, jolt, popup, ring, scatter, streak } from "../shared/fx.ts"
 import type { Fx } from "../shared/fx.ts"
-import { playBurst, playCork, playMerge, playSlash } from "../shared/sound.ts"
+import { GOLD } from "../shared/marks.ts"
+import {
+  playBurst,
+  playCork,
+  playFever,
+  playMerge,
+  playPerfect,
+  playSlash,
+} from "../shared/sound.ts"
+import { WIDTH } from "../shared/view.ts"
 import { STAGE_COLORS, colorOf } from "./creature.ts"
 import type { WorldEvent } from "./world.ts"
 
-export function feedWorld(fx: Fx, events: readonly WorldEvent[], burstWord: string): void {
+export type StackWords = {
+  burst: string
+  fever: string
+  risk: string
+  star: string
+  direct: string
+}
+
+const HOT = ["#ff3d5e", "#ff9838", "#fff27a"]
+const SHOWER = [GOLD, "#fff7c2", "#ffffff"]
+
+type Merge = Extract<WorldEvent, { kind: "merge" }>
+
+/** Show the best bonus of a merge by name, and every bonus by its sparks. */
+function feedBonus(fx: Fx, event: Merge, words: StackWords): void {
+  const { x, y, r } = event
+  if (event.risk) scatter(fx, event, 18, 300, HOT)
+  if (event.direct || event.star) {
+    playPerfect()
+    fx.flash = Math.max(fx.flash, 0.35)
+    ring(fx, event, r, r * 2.4, GOLD)
+  }
+  if (event.star) scatter(fx, { x, y: y - r }, 44, 340, SHOWER, { pull: 620 })
+  const [word, color] = event.star
+    ? [words.star, GOLD]
+    : event.direct
+      ? [words.direct, "#9dffce"]
+      : [words.risk, "#ff9838"]
+  // The number of the chain is right above.
+  const below = Math.max(SKY_Y, y - r * 0.6) + 32
+  if (event.star || event.direct || event.risk) popup(fx, word, { x, y: below }, 24, color)
+}
+
+export function feedWorld(fx: Fx, events: readonly WorldEvent[], words: StackWords): void {
   for (const event of events) {
     if (event.kind === "over") {
       fx.shake = 10
@@ -20,6 +62,7 @@ export function feedWorld(fx: Fx, events: readonly WorldEvent[], burstWord: stri
         fx.freeze = Math.max(fx.freeze, MERGE_FREEZE_S)
         jolt(fx, Math.min(8, event.stage * 0.7 + event.chain * 0.6))
         scatter(fx, event, 8 + event.stage * 2, 150 + event.stage * 26, [color, "#ffffff"])
+        feedBonus(fx, event, words)
         if (event.chain < 2) break
         const size = 24 + Math.min(14, event.chain * 2)
         popup(fx, `${event.chain} CHAIN!`, { x, y: y - r * 0.6 }, size, "#fff27a")
@@ -34,7 +77,23 @@ export function feedWorld(fx: Fx, events: readonly WorldEvent[], burstWord: stri
           ring(fx, event, r * 0.5, 150 + index * 26, color, 0.45 + index * 0.06)
         }
         scatter(fx, event, 90, 560, STAGE_COLORS, { pull: 260 })
-        popup(fx, burstWord, event, 38, "#fff27a")
+        popup(fx, words.burst, event, 38, "#fff27a")
+        break
+      case "fever":
+        playFever()
+        fx.flash = Math.max(fx.flash, 0.7)
+        jolt(fx, 9)
+        ring(fx, event, r, 260, GOLD, 0.6)
+        scatter(fx, event, 60, 460, SHOWER)
+        // Keep clear of the words of the merge that started it.
+        popup(fx, words.fever, { x: WIDTH / 2, y: y < 240 ? 320 : SKY_Y + 50 }, 40, GOLD)
+        break
+      case "perfect":
+        // The game that has good timing names it.
+        playPerfect()
+        fx.flash = Math.max(fx.flash, 0.45)
+        ring(fx, event, r * 0.6, r * 2.6, GOLD)
+        scatter(fx, event, 22, 320, SHOWER)
         break
       case "slash":
         playSlash()

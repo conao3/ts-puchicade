@@ -12,6 +12,7 @@
   --color-line: #ecd3a4;
   --color-hot: #ff3d5e;
   --color-alarm: #c4163a;
+  --color-ahead: #0b6b4f;
 }
 
 @layer base {
@@ -108,6 +109,19 @@
     @apply text-alarm;
   }
 
+  /* On a phone the row has no space left, so the ghost goes under the score. */
+  .tally {
+    @apply flex flex-col items-start justify-center gap-0.5 leading-none md:flex-row md:items-center md:gap-2;
+  }
+
+  .ghost {
+    @apply rounded-full bg-alarm px-1.5 text-xs leading-3.5 font-extrabold whitespace-nowrap text-white tabular-nums md:py-0.5;
+  }
+
+  .ghost[data-ahead="true"] {
+    @apply bg-ahead;
+  }
+
   .danger {
     @apply relative h-5 w-16 shrink-0 overflow-hidden rounded-full bg-line;
   }
@@ -162,6 +176,31 @@
   .result {
     @apply pointer-events-none absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-3xl border-4 border-ink bg-paper px-9 py-5 text-center whitespace-nowrap;
     animation: pop 0.28s cubic-bezier(0.2, 1.6, 0.4, 1);
+  }
+
+  .progress {
+    @apply relative mt-3 mb-1 h-3.5 w-52 overflow-hidden rounded-full border-2 border-ink bg-line;
+  }
+
+  .progress-fill {
+    @apply absolute inset-y-0 left-0 bg-hot;
+  }
+
+  .progress[data-kind="gain"] .progress-fill {
+    @apply bg-ahead;
+  }
+
+  .progress-mark {
+    @apply absolute inset-y-0 w-0.5 -translate-x-1/2 bg-paper;
+  }
+
+  .replay {
+    @apply pointer-events-auto mt-3 flex h-11 cursor-pointer items-center gap-1.5 rounded-2xl bg-alarm px-7 text-base font-extrabold text-white;
+    touch-action: manipulation;
+  }
+
+  .replay[data-pressed] {
+    @apply translate-y-0.5;
   }
 
   .card {

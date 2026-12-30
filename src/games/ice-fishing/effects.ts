@@ -1,6 +1,14 @@
 import { MERGE_FREEZE_S, SKY_Y, jolt, popup, ring, scatter } from "../shared/fx.ts"
 import type { Fx } from "../shared/fx.ts"
-import { playCatch, playCork, playCrack, playMerge } from "../shared/sound.ts"
+import { GOLD } from "../shared/marks.ts"
+import {
+  playCatch,
+  playCork,
+  playCrack,
+  playFever,
+  playMerge,
+  playPerfect,
+} from "../shared/sound.ts"
 import { FISH_COLORS } from "./fish.ts"
 import { HOLE_X, ICE_BOTTOM, ICE_TOP } from "./rules.ts"
 import type { FishEvent } from "./rules.ts"
@@ -10,6 +18,10 @@ export type Words = {
   snap: string
   jackpot: string
   gold: (times: number) => string
+  perfect: string
+  frenzy: string
+  treasure: string
+  streak: (count: number) => string
 }
 
 const PARTY = ["#ff5c8a", "#ff9838", "#ffdf3d", "#62d95b", "#3fb8ff", "#a266ff"]
@@ -34,6 +46,23 @@ export function feedFishing(
       scatter(fx, event, 10 + event.stage * 3, 170 + event.stage * 24, [color, "#ffffff"], {
         pull: -60,
       })
+      if (!event.treasure) continue
+      playFever()
+      fx.flash = Math.max(fx.flash, 0.6)
+      scatter(fx, event, 60, 420, PARTY)
+      popup(fx, words.treasure, { x: event.x, y: event.y - 30 }, 36, GOLD)
+    } else if (event.kind === "perfect") {
+      playPerfect()
+      fx.flash = Math.max(fx.flash, 0.4)
+      ring(fx, event, 10, 90, GOLD)
+      scatter(fx, event, 20, 260, [GOLD, "#ffffff"], { pull: -200 })
+      popup(fx, words.perfect, { x: event.x, y: event.y + 34 }, 26, GOLD)
+    } else if (event.kind === "frenzy") {
+      playFever()
+      fx.flash = Math.max(fx.flash, 0.7)
+      jolt(fx, 8)
+      ring(fx, hole, 30, 260, GOLD, 0.6)
+      popup(fx, words.frenzy, { x: HOLE_X, y: ICE_BOTTOM + 52 }, 34, GOLD)
     } else if (event.kind === "bonk") {
       playCork("nudge")
       jolt(fx, 5)
@@ -71,6 +100,9 @@ export function feedFishing(
         popup(fx, words.jackpot, sky, 48, "#ffe45c")
       } else if (event.bonus > 0) {
         popup(fx, words.gold(event.bonus + 1), sky, 30, "#ffe45c")
+      }
+      if (event.streak >= 2) {
+        popup(fx, words.streak(event.streak), { x: HOLE_X, y: SKY_Y + 40 }, 26, "#ff9838")
       }
     } else if (event.kind === "splash") {
       playCork("drop")

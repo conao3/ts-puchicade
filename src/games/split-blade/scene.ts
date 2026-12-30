@@ -1,12 +1,13 @@
 import { INK } from "../shared/fx.ts"
 import type { Fx } from "../shared/fx.ts"
+import { GOLD } from "../shared/marks.ts"
 import type { Vec, View } from "../shared/view.ts"
 import { colorOf } from "../stack/creature.ts"
 import { drawInviteRing, drawStackScene } from "../stack/scene.ts"
-import type { Theme } from "../stack/scene.ts"
+import type { DrawOver, Theme } from "../stack/scene.ts"
 import { BLADE_REGEN_S, MAX_BLADES } from "../stack/world.ts"
 import type { Body, World } from "../stack/world.ts"
-import { BLADE_KEY_ID, previewShots } from "./rules.ts"
+import { BLADE_KEY_ID, isDoubleLock, isGlinting, previewShots } from "./rules.ts"
 
 type Ctx = CanvasRenderingContext2D
 export type Aim = { id: number | null; from: Vec; to: Vec }
@@ -46,6 +47,15 @@ function drawArrow(ctx: Ctx, from: Vec, to: Vec, color: string): void {
   }
 }
 
+/** Where the second head of a double arrow points. */
+const pointAhead = (from: Vec, to: Vec): Vec => {
+  const length = Math.hypot(to.x - from.x, to.y - from.y) || 1
+  return {
+    x: to.x + ((to.x - from.x) / length) * 13,
+    y: to.y + ((to.y - from.y) / length) * 13,
+  }
+}
+
 function drawAim(ctx: Ctx, world: World, aim: Aim, minDrag: number, time: number): void {
   const target = world.bodies.find(({ id }) => id === aim.id)
   if (!target) return
@@ -61,12 +71,17 @@ function drawAim(ctx: Ctx, world: World, aim: Aim, minDrag: number, time: number
   const dy = aim.to.y - aim.from.y
   const length = Math.hypot(dx, dy)
   if (length < minDrag) return
-  for (const { from, to, hit } of previewShots(world, target.id, { x: dx, y: dy })) {
+  const shots = previewShots(world, target.id, { x: dx, y: dy })
+  const double = isDoubleLock(shots)
+  const gold = double ? (Math.sin(time * 16) > 0 ? "#ffffff" : GOLD) : "#fff27a"
+  for (const { from, to, hit } of shots) {
     const partner = world.bodies.find(({ id }) => id === hit)
-    drawArrow(ctx, from, to, partner ? "#fff27a" : "#ffffff")
+    // A second head marks a cut where both halves have a match.
+    if (double) drawArrow(ctx, from, pointAhead(from, to), gold)
+    drawArrow(ctx, from, to, partner ? gold : "#ffffff")
     if (!partner) continue
-    ctx.strokeStyle = "#fff27a"
-    ctx.lineWidth = 5
+    ctx.strokeStyle = gold
+    ctx.lineWidth = double ? 7 : 5
     ctx.beginPath()
     ctx.arc(partner.x, partner.y, partner.r + 4 + Math.sin(time * 14) * 2, 0, Math.PI * 2)
     ctx.stroke()
@@ -89,8 +104,9 @@ function drawBlades(ctx: Ctx, world: World): void {
   for (let index = 0; index < MAX_BLADES; index += 1) {
     const x = 24 + index * 24
     const y = 42
-    const ready = index < world.blades
-    ctx.fillStyle = ready ? "rgb(255 246 227 / 0.96)" : "rgb(29 22 64 / 0.65)"
+    const free = world.feverLeft > 0
+    const ready = free || index < world.blades
+    ctx.fillStyle = free ? GOLD : ready ? "rgb(255 246 227 / 0.96)" : "rgb(29 22 64 / 0.65)"
     ctx.strokeStyle = INK
     ctx.lineWidth = 2.4
     ctx.beginPath()
@@ -154,5 +170,19 @@ export function drawBladeScene(ctx: Ctx, scene: BladeScene, fx: Fx, dt: number):
     const key = invite && !aim && world.bodies.find(({ id }) => id === BLADE_KEY_ID)
     if (key) drawInvite(ctx, key, fx.time)
   }
-  drawStackScene(ctx, { view, world, theme: THEME, fx, dt, front })
+  /** A cut while this ring shows is perfect. */
+  const over: DrawOver = (body, x) => {
+    if (body.stage < 2 || body.fuse !== null || !isGlinting(body)) return
+    for (const [color, width] of [
+      [GOLD, 8],
+      ["#ffffff", 3.5],
+    ] as const) {
+      ctx.strokeStyle = color
+      ctx.lineWidth = width
+      ctx.beginPath()
+      ctx.arc(x, body.y, body.r + 4, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+  }
+  drawStackScene(ctx, { view, world, theme: THEME, fx, dt, over, front })
 }

@@ -28,7 +28,7 @@ const SIZES: readonly Size[] = [
 /** A page gets a fixed seed, so that the first pile is known. */
 const SEED = 1
 /** An untouched pile of this seed overflows early. */
-const SHORT_SEED = 5
+const SHORT_SEED = 38
 /** Game frames may take 50 ms at most, so 3 times faster frames play the same steps. */
 const FAST_CLOCK = `const next = requestAnimationFrame.bind(window); window.requestAnimationFrame = (draw) => next((now) => draw(now * 3));`
 

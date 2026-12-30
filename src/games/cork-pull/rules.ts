@@ -9,10 +9,18 @@ import {
   createWorld,
   removeBody,
   beginHand,
+  nearMisses,
+  radiusOf,
 } from "../stack/world.ts"
 import type { Body, Piece, SupplyRule, Vessel, World, WorldEvent } from "../stack/world.ts"
 
 export const PULL_MAX_STAGE = 2
+/** A fever lets one more size out. */
+const FEVER_PULL_STAGE = 3
+/** A creature this close to the middle of an almost touching pair holds it apart. */
+const KEY_REACH = 26
+/** A dropped creature that merges this soon counts as a direct drop. */
+const DIRECT_S = 0.9
 const BOWL_RISE = 46
 const TAP_SLACK = 13
 const PULL_REACH = 145
@@ -35,7 +43,12 @@ export const PLUG_LAYOUT: readonly Piece[] = [
 ]
 export const PLUG_KEY_ID = 0
 
-export type Plug = { world: World; pocket: number | null }
+export type Plug = {
+  world: World
+  pocket: number | null
+  /** The creature in the pocket is a star. */
+  pocketStar?: boolean
+}
 
 export function plugVessel(floorY: number): Vessel {
   return createVessel(floorY, [
@@ -53,15 +66,48 @@ export function createPlug(rng: Rng, floorY: number, layout = PLUG_LAYOUT): Plug
   return { world: createWorld(plugVessel(floorY), pieces, SUPPLY, rng), pocket: null }
 }
 
-export const canPull = (body: Body): boolean => body.stage <= PULL_MAX_STAGE
+export const canPull = (body: Body, world?: World): boolean =>
+  body.stage <= (world && world.feverLeft > 0 ? FEVER_PULL_STAGE : PULL_MAX_STAGE)
+
+/** The creatures to pull first: they hold two of the same size apart. */
+export function keyCorks(world: World): Set<number> {
+  const keys = new Set<number>()
+  for (const [a, b] of nearMisses(world)) {
+    const x = (a.x + b.x) / 2
+    const y = (a.y + b.y) / 2
+    for (const body of world.bodies) {
+      if (body === a || body === b || !canPull(body, world)) continue
+      if (Math.hypot(body.x - x, body.y - y) <= body.r + KEY_REACH) keys.add(body.id)
+    }
+  }
+  return keys
+}
+
+/** The creature that a drop at x lands on, when the two can merge. */
+export function dropMatch(world: World, stage: number, x: number): Body | null {
+  const at = clampX(stage, x)
+  const r = radiusOf(stage)
+  let first: Body | null = null
+  let highest = Infinity
+  for (const body of world.bodies) {
+    const span = body.r + r
+    const across = Math.abs(body.x - at)
+    if (across >= span || body.y <= SPAWN_Y) continue
+    const y = body.y - Math.sqrt(span ** 2 - across ** 2)
+    if (y >= highest) continue
+    highest = y
+    first = body
+  }
+  return first?.stage === stage ? first : null
+}
 
 /** Prefer the creature under the finger, then a small one nearby. */
 export function bodyUnder(world: World, point: Vec): Body | null {
   const gapOf = (body: Body) => Math.hypot(body.x - point.x, body.y - point.y) - body.r
   const inside = world.bodies.find((body) => gapOf(body) <= 0)
-  if (inside && canPull(inside)) return inside
+  if (inside && canPull(inside, world)) return inside
   const [near] = world.bodies
-    .filter((body) => canPull(body) && gapOf(body) <= TAP_SLACK)
+    .filter((body) => canPull(body, world) && gapOf(body) <= TAP_SLACK)
     .toSorted((a, b) => gapOf(a) - gapOf(b))
   if (near && (!inside || gapOf(inside) > -TAP_SLACK)) return near
   return inside ?? null
@@ -72,6 +118,7 @@ function pull(plug: Plug, body: Body): WorldEvent[] {
   removeBody(world, body.id)
   beginHand(world)
   plug.pocket = body.stage
+  plug.pocketStar = body.star
   for (const other of world.bodies) {
     const dx = body.x - other.x
     const dy = body.y - other.y
@@ -90,6 +137,9 @@ function drop(plug: Plug, stage: number, x: number): WorldEvent[] {
   beginHand(plug.world)
   const body = addBody(plug.world, stage, clampX(stage, x), SPAWN_Y)
   body.vy = 260
+  body.star = plug.pocketStar ?? false
+  body.directDropLeft = DIRECT_S
+  plug.pocketStar = false
   return [{ kind: "drop", x: body.x, y: body.y, r: body.r, stage }]
 }
 
@@ -99,7 +149,7 @@ export function tapPlug(plug: Plug, point: Vec): WorldEvent[] {
   if (plug.pocket !== null) return drop(plug, plug.pocket, point.x)
   const body = bodyUnder(plug.world, point)
   if (!body) return []
-  if (canPull(body)) return pull(plug, body)
+  if (canPull(body, plug.world)) return pull(plug, body)
   body.shake = 0.35
   return [{ kind: "heavy", x: body.x, y: body.y, r: body.r }]
 }

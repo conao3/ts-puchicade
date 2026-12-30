@@ -33,7 +33,7 @@ Every page exists in Japanese (`/games/...`) and in English (`/games/en/...`). T
 - `src/games/<slug>/play.ts` draws one run on a canvas and implements the `Play` type in `src/cabinet/play.ts`. It loads as a separate script, so the list page stays light.
 - `src/cabinet/` runs any game: pointers, keys, the clock, pausing while the canvas is off the screen, and the best score.
 - `vite build` writes complete HTML for every page. React then takes over the same markup.
-- Best scores stay in the browser under `games.<slug>.v1`. Data that cannot be read is never overwritten, and the first stored value is kept under `games.<slug>.v1.original`. The sound button uses `games.sound.v1` in the same way.
+- Best scores stay in the browser under `games.<slug>.v1`, with the pace of the best run, which the next runs race. Data that cannot be read is never overwritten, and the first stored value is kept under `games.<slug>.v1.original`. The sound button uses `games.sound.v1` in the same way.
 
 ## Adding a game
 

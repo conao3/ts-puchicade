@@ -13,15 +13,25 @@ import {
 import { seededRng } from "../src/games/shared/random.ts"
 import {
   BLADE_REGEN_S,
+  BREATHER_S,
+  FEVER_S,
   MAX_BLADES,
   OVERFLOW_LIMIT_S,
   RADII,
   SIBLING_GUARD_S,
+  STAR_FROM,
+  STAR_PITY,
   STEP_S,
   beginHand,
+  comboDuration,
   createWorld,
   stepWorld,
 } from "../src/games/stack/world.ts"
+import { createFx } from "../src/games/shared/fx.ts"
+import { fitView } from "../src/games/shared/view.ts"
+import { drawBladeScene } from "../src/games/split-blade/scene.ts"
+import { feedWorld } from "../src/games/stack/effects.ts"
+import { fakeCanvas } from "./canvas.ts"
 import type { Piece, World, WorldEvent } from "../src/games/stack/world.ts"
 
 const FLOOR = 520
@@ -277,5 +287,229 @@ describe("split blade", () => {
     expect([pile.danger, pile.over]).toEqual([0, false])
     hold(OVERFLOW_LIMIT_S + 0.02, pile.vessel.lineY)
     expect(pile.over).toBe(true)
+  })
+})
+
+/** Two stage 3 creatures that touch, at a height over the floor. */
+const pairAt = (h: number): Piece[] => [
+  { stage: 3, x: 150, h },
+  { stage: 3, x: 211, h },
+]
+const LOW = 31
+const HIGH = FLOOR - 200
+
+const starsWith = (roll: number) => {
+  const world = worldOf([])
+  const stars: number[] = []
+  for (let count = 1; count <= 60; count += 1) {
+    world.supply.left = 0
+    world.bodies = []
+    stepWorld(world, () => roll)
+    if (world.bodies[0]!.star) stars.push(count)
+  }
+  return stars
+}
+
+describe("chains, risk and stars", () => {
+  it("gives less time for every step of a chain", () => {
+    expect([1, 2, 6].map(comboDuration)).toEqual([2.4, expect.closeTo(2.28), expect.closeTo(1.8)])
+    expect(comboDuration(40)).toBe(1.15)
+    const world = worldOf(pairAt(LOW))
+    run(world, 0.03)
+    expect([world.chain, world.comboMax]).toEqual([1, 2.4])
+    expect(world.comboLeft).toBeGreaterThan(2.3)
+  })
+
+  it("carries a living chain into the next move, and drops it when the time is up", () => {
+    const world = worldOf([...pairAt(LOW), { stage: 5, x: 60, h: 300 }])
+    run(world, 0.03)
+    beginHand(world)
+    expect(world.chain).toBe(1)
+    const at = world.bodies.at(-1)!
+    world.bodies.push({ ...at, id: 90, x: at.x + at.r * 2, age: 1 })
+    at.age = 1
+    run(world, 0.03)
+    expect(world.chain).toBe(2)
+    world.bodies = []
+    run(world, 2.4)
+    expect([world.chain, world.comboLeft]).toEqual([0, 0])
+    beginHand(world)
+    expect(world.chain).toBe(0)
+  })
+
+  it("caps the chain multiplier at 10 while still counting higher chains", () => {
+    const world = worldOf(pairAt(LOW))
+    Object.assign(world, { chain: 11, comboLeft: 1, feverCooldown: 10 })
+    beginHand(world)
+    run(world, 0.02)
+    expect([world.chain, world.score]).toEqual([12, 800])
+  })
+
+  it("pays 1.5 times for a merge near the overflow line", () => {
+    const [low, high] = [LOW, HIGH].map((h) => {
+      const world = worldOf(pairAt(h))
+      const [event] = merges(run(world, 0.02))
+      return [world.score, event]
+    })
+    expect(low).toMatchObject([80, { risk: false }])
+    expect(high).toMatchObject([120, { risk: true }])
+  })
+
+  it("pays 3 times for a star, and gives one more blade", () => {
+    const world = worldOf(pairAt(LOW))
+    world.bodies[0]!.star = true
+    world.blades = 0
+    const [event] = merges(run(world, 0.02))
+    expect(event).toMatchObject({ star: true, silent: false })
+    expect([world.score, world.blades, world.bodies[0]!.star]).toEqual([240, 2, false])
+  })
+
+  it("leaves the star with one half of a cut, and with siblings that merge back", () => {
+    const world = worldOf([{ stage: 4, x: 180, h: 32 }])
+    world.bodies[0]!.star = true
+    slash(world, 0, { x: 0, y: 1 })
+    expect(world.bodies.map(({ star }) => star)).toEqual([true, false])
+    for (const body of world.bodies) body.age = 1
+    throwTogether(world)
+    const [event] = merges(run(world, 0.03))
+    expect(event).toMatchObject({ silent: true, star: false })
+    expect([world.bodies[0]!.star, world.score]).toEqual([true, 0])
+  })
+
+  it("supplies stars only after the first ones, and never too late", () => {
+    expect(starsWith(0)[0]).toBe(STAR_FROM + 1)
+    const unlucky = starsWith(0.99)
+    expect(unlucky[0]).toBe(STAR_FROM + STAR_PITY + 1)
+    expect(unlucky[1]! - unlucky[0]!).toBe(STAR_PITY + 1)
+  })
+})
+
+const fifth = (byHand: boolean, cooldown: number) => {
+  const world = worldOf(pairAt(LOW))
+  Object.assign(world, { chain: 4, comboLeft: 1, feverCooldown: cooldown })
+  if (byHand) beginHand(world)
+  const events = run(world, 0.02)
+  expect(world.chain).toBe(5)
+  return events.some(({ kind }) => kind === "fever")
+}
+
+describe("fever", () => {
+  it("starts on a burst, doubles the scores, and lets the supply breathe after it", () => {
+    const world = worldOf([
+      { stage: 6, x: 110, h: 65 },
+      { stage: 6, x: 238, h: 65 },
+    ])
+    const kinds = run(world, 0.5).map(({ kind }) => kind)
+    expect(kinds).toEqual(["merge", "burst", "fever"])
+    expect(world.feverLeft).toBeGreaterThan(FEVER_S - 0.3)
+    const { score } = world
+    world.comboLeft = 0
+    world.bodies = worldOf(pairAt(LOW)).bodies
+    run(world, 0.02)
+    expect(world.score - score).toBe(160)
+
+    world.bodies = []
+    world.feverLeft = STEP_S / 2
+    run(world, STEP_S)
+    expect([world.feverLeft, world.breatherLeft]).toEqual([0, BREATHER_S])
+    const { interval } = world.supply
+    world.supply.left = 1
+    for (let step = 0; step < 240; step += 1) stepWorld(world, seededRng(1))
+    expect(world.supply.left).toBeCloseTo(0.45, 1)
+    expect(world.supply.interval).toBe(interval)
+    run(world, BREATHER_S)
+    expect(world.breatherLeft).toBe(0)
+  })
+
+  it("starts at a chain of 5 by hand, and not again during the cooldown", () => {
+    expect([fifth(true, 0), fifth(false, 0), fifth(true, 5)]).toEqual([true, false, false])
+  })
+
+  it("cuts without using blades", () => {
+    const world = worldOf([
+      { stage: 5, x: 90, h: 200 },
+      { stage: 5, x: 260, h: 200 },
+    ])
+    world.feverLeft = 1
+    slash(world, 0, { x: 1, y: 0 })
+    expect(world.blades).toBe(MAX_BLADES)
+    world.blades = 0
+    expect(slash(world, 1, { x: 1, y: 0 })[0]!.kind).toBe("slash")
+    expect(world.blades).toBe(0)
+  })
+})
+
+describe("perfect timing", () => {
+  const LOCKED: Piece[] = [
+    { stage: 4, x: 180, h: 100 },
+    { stage: 3, x: 90, h: 100 },
+    { stage: 3, x: 270, h: 100 },
+  ]
+  const DOWN = { x: 0, y: 1 }
+
+  it("pays 150 and returns the blade when both halves have a match", () => {
+    const world = worldOf(LOCKED)
+    const events = slash(world, 0, DOWN)
+    expect(events.map(({ kind }) => kind)).toEqual(["slash", "perfect"])
+    expect(events[1]).toMatchObject({ label: "double" })
+    expect([world.score, world.blades]).toEqual([150, MAX_BLADES])
+    const half = worldOf(LOCKED.slice(0, 2))
+    expect(slash(half, 0, DOWN)).toHaveLength(1)
+    expect([half.score, half.blades]).toEqual([0, MAX_BLADES - 1])
+  })
+
+  it.each([
+    [0.1, true, 0],
+    [0.12, true, 100],
+    [0.36, true, 100],
+    [0.38, true, 0],
+    [0.2, false, 0],
+  ])("pays for a cut at the age %d, merged %s: %d", (age, freshMerge, score) => {
+    const world = worldOf([{ stage: 4, x: 180, h: 100 }])
+    Object.assign(world.bodies[0]!, { age, freshMerge })
+    const events = slash(world, 0, DOWN)
+    expect(world.score).toBe(score)
+    expect(world.blades).toBe(score > 0 ? MAX_BLADES : MAX_BLADES - 1)
+    expect(events.at(-1)).toMatchObject(score > 0 ? { label: "just" } : { kind: "slash" })
+  })
+
+  it("shines only after a merge that scores", () => {
+    const world = worldOf(pairAt(LOW))
+    run(world, 0.02)
+    expect(world.bodies[0]!.freshMerge).toBe(true)
+    slash(world, world.bodies[0]!.id, DOWN)
+    for (const body of world.bodies) body.age = 1
+    throwTogether(world)
+    run(world, 0.03)
+    expect(world.bodies.map(({ stage, freshMerge }) => [stage, freshMerge])).toEqual([[4, false]])
+  })
+})
+
+describe("stack effects", () => {
+  const WORDS = { burst: "B", fever: "F", risk: "R", star: "S", direct: "D" }
+
+  it("names the bonuses, and draws every state", () => {
+    const world = worldOf([...BLADE_LAYOUT, { stage: 2, x: 180, h: FLOOR - 60 }])
+    Object.assign(world, { feverLeft: 1, comboLeft: 1, comboMax: 2, chain: 6, danger: 1 })
+    world.supply.star = true
+    Object.assign(world.bodies[0]!, { star: true, freshMerge: true, age: 0.2 })
+    const { ctx, texts } = fakeCanvas()
+    const fx = createFx()
+    const scene = {
+      view: fitView({ width: 390, height: 582 }, FLOOR),
+      world,
+      aim: { id: 2, from: { x: 0, y: 0 }, to: { x: 0, y: 60 } },
+      invite: false,
+      minDragPx: 12,
+    }
+    drawBladeScene(ctx, scene, fx, 1 / 60)
+    expect(texts).toEqual([])
+    const flags = { silent: false, risk: true, star: false, direct: false }
+    const merge = { kind: "merge", x: 9, y: 90, r: 9, stage: 3, chain: 1 } as const
+    feedWorld(fx, [{ ...merge, ...flags }], WORDS)
+    feedWorld(fx, [{ ...merge, ...flags, star: true }], WORDS)
+    feedWorld(fx, [{ ...merge, ...flags, direct: true }], WORDS)
+    feedWorld(fx, [{ kind: "fever", x: 9, y: 90, r: 9 }], WORDS)
+    expect(fx.popups.map(({ text }) => text)).toEqual(["R", "S", "D", "F"])
   })
 })

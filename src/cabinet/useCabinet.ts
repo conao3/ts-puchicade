@@ -52,7 +52,7 @@ function listenToKeys(machine: Machine, isVisible: () => boolean): () => void {
       if (!event.repeat) machine.restart()
       return
     }
-    if (!isControl(event.target) && machine.key(key, true)) event.preventDefault()
+    if (!isControl(event.target) && machine.key(key, true, event.repeat)) event.preventDefault()
   }
   const onKeyUp = (event: KeyboardEvent) => machine.key(event.key.toLowerCase(), false)
   window.addEventListener("keydown", onKeyDown)
@@ -138,6 +138,7 @@ export function useCabinet(
       {
         score: 0,
         stage: 1,
+        maxStage: 1,
         seconds: game.seconds,
         danger: game.seconds === null ? 0 : null,
         hint: "",

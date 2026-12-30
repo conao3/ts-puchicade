@@ -1,10 +1,11 @@
 import { INK, drawFx } from "../shared/fx.ts"
 import type { Fx } from "../shared/fx.ts"
+import { GOLD, drawSparkle, drawSpikeGauge, drawStreakGauge } from "../shared/marks.ts"
 import { WIDTH } from "../shared/view.ts"
 import type { Vec, View } from "../shared/view.ts"
 import { drawCreature } from "./creature.ts"
 import type { Look } from "./creature.ts"
-import { OVERFLOW_LIMIT_S, SPAWN_Y, isOverflowing, nearMisses, radiusOf } from "./world.ts"
+import { FEVER_S, OVERFLOW_LIMIT_S, SPAWN_Y, isOverflowing, nearMisses, radiusOf } from "./world.ts"
 import type { Body, World } from "./world.ts"
 
 type Ctx = CanvasRenderingContext2D
@@ -139,9 +140,63 @@ function drawLine(ctx: Ctx, world: World, time: number): void {
   ctx.setLineDash([])
 }
 
+/** A golden rim while the fever lasts. */
+function drawFeverRim(ctx: Ctx, world: World, time: number): void {
+  if (world.feverLeft <= 0) return
+  const pulse = 0.5 + Math.sin(time * 9) * 0.5
+  traceVessel(ctx, world.vessel.outline)
+  ctx.lineJoin = "round"
+  ctx.strokeStyle = `rgb(255 216 61 / ${0.2 + pulse * 0.2})`
+  ctx.lineWidth = 26
+  ctx.stroke()
+  ctx.strokeStyle = GOLD
+  ctx.lineWidth = 3 + pulse * 2
+  ctx.stroke()
+}
+
+/** The gauges at the top: time left of the fever, and of a chain of 2 or more. */
+function drawGauges(ctx: Ctx, world: World, time: number): void {
+  if (world.feverLeft > 0) drawSpikeGauge(ctx, world.feverLeft, FEVER_S, time)
+  if (world.comboLeft <= 0 || world.chain < 2) return
+  const color = world.chain >= 5 ? "#ff3d5e" : world.chain >= 3 ? "#ff9838" : "#fff27a"
+  drawStreakGauge(ctx, world.comboLeft / world.comboMax, color)
+}
+
+/** A turning halo with 4 sparkles around a star creature. */
+export function drawHalo(ctx: Ctx, x: number, y: number, r: number, time: number): void {
+  ctx.strokeStyle = GOLD
+  ctx.lineWidth = 3
+  ctx.setLineDash([r * 0.5, r * 0.28])
+  ctx.lineDashOffset = -time * 30
+  ctx.beginPath()
+  ctx.arc(x, y, r + 4, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.setLineDash([])
+  for (let index = 0; index < 4; index += 1) {
+    const angle = time * 1.6 + (index * Math.PI) / 2
+    const at = { x: x + Math.cos(angle) * (r + 4), y: y + Math.sin(angle) * (r + 4) }
+    drawSparkle(ctx, at, 6 + Math.sin(time * 7 + index) * 2, time * 2, "#fff7c2")
+  }
+}
+
+/** Around a creature over the line, an arc that closes when the game ends. */
+function drawDangerArc(ctx: Ctx, body: Body, x: number, ratio: number, time: number): void {
+  const pulse = 0.5 + Math.sin(time * 16) * 0.5
+  ctx.beginPath()
+  ctx.arc(x, body.y, body.r + 6, 0, Math.PI * 2)
+  ctx.strokeStyle = `rgb(255 61 94 / ${0.25 + pulse * 0.25})`
+  ctx.lineWidth = 4
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(x, body.y, body.r + 6, -Math.PI / 2, -Math.PI / 2 + Math.min(1, ratio) * Math.PI * 2)
+  ctx.strokeStyle = "#ff3d5e"
+  ctx.lineWidth = 5 + pulse * 3
+  ctx.stroke()
+}
+
 /** The next creature, with a ring that fills until it falls. */
 function drawSupply(ctx: Ctx, world: World, time: number): void {
-  const { stage, x, left, interval } = world.supply
+  const { stage, x, left, interval, star } = world.supply
   const r = radiusOf(stage)
   const ready = Math.max(0, Math.min(1, 1 - left / interval))
   ctx.globalAlpha = 0.07
@@ -156,6 +211,7 @@ function drawSupply(ctx: Ctx, world: World, time: number): void {
   ctx.beginPath()
   ctx.arc(x, SPAWN_Y, r + 6, -Math.PI / 2, -Math.PI / 2 + ready * Math.PI * 2)
   ctx.stroke()
+  if (star) drawHalo(ctx, x, SPAWN_Y, r + 5, time)
 }
 
 /** Sparks between a pair that is about to touch. */
@@ -206,17 +262,14 @@ function drawBodies(ctx: Ctx, world: World, fx: Fx, dt: number, over?: DrawOver)
 
   for (const body of world.bodies.toSorted((a, b) => a.r - b.r)) {
     const partner = partners.get(body.id)
+    const overflowing = isOverflowing(body, world.vessel)
     const time = fx.time + body.id * 0.73
     const jitter = Math.sin(fx.time * 46 + body.id) * 0.16
     const look: Look = {
       gaze: partner
         ? { x: partner.x - body.x + jitter * body.r * 2, y: partner.y - body.y + jitter * body.r }
         : { x: Math.sin(time * 0.9) * 0.5, y: 0.3 },
-      mood: isOverflowing(body, world.vessel)
-        ? "panic"
-        : partner || body.fuse !== null
-          ? "eager"
-          : "calm",
+      mood: overflowing ? "panic" : partner || body.fuse !== null ? "eager" : "calm",
       blink: !partner && time % 3.7 < 0.13,
       stretch: stretchOf(body, dt),
       time: fx.time,
@@ -231,6 +284,8 @@ function drawBodies(ctx: Ctx, world: World, fx: Fx, dt: number, over?: DrawOver)
       ctx.globalAlpha = 1
     }
     drawCreature(ctx, body.stage, x, body.y, body.r, look)
+    if (body.star) drawHalo(ctx, x, body.y, body.r, fx.time)
+    if (overflowing) drawDangerArc(ctx, body, x, world.danger / OVERFLOW_LIMIT_S, fx.time)
     over?.(body, x)
   }
   for (const [a, b] of pairs) drawTension(ctx, a, b, fx.time)
@@ -265,11 +320,13 @@ export function drawStackScene(ctx: Ctx, scene: StackScene): void {
   ctx.translate(view.left, view.top)
   ctx.scale(view.scale, view.scale)
   drawVessel(ctx, world, theme)
+  drawFeverRim(ctx, world, fx.time)
   drawContactShadows(ctx, world)
   drawLine(ctx, world, fx.time)
   if (!world.over) drawSupply(ctx, world, fx.time)
   drawBodies(ctx, world, fx, dt, scene.over)
   scene.front()
+  drawGauges(ctx, world, fx.time)
   drawFx(ctx, fx)
   ctx.restore()
 }

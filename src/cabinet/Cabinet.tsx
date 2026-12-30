@@ -2,7 +2,7 @@ import { useSelector } from "@tanstack/react-store"
 import { ArrowDown, ArrowLeft, RotateCcw, Volume2, VolumeX } from "lucide-react"
 import { useEffect, useRef } from "react"
 import { Button, Link } from "react-aria-components"
-import { COPY, formatScore } from "../copy.ts"
+import { COPY, formatDelta, formatScore } from "../copy.ts"
 import type { Copy } from "../copy.ts"
 import { thumbnailOf } from "../games/modules.ts"
 import { GAMES } from "../games/registry.ts"
@@ -14,6 +14,7 @@ import { routePath } from "../routes.ts"
 import type { Lang } from "../site.ts"
 import type { Hud, Machine } from "./machine.ts"
 import type { PlayModule } from "./play.ts"
+import { progressOf } from "./progress.ts"
 import { pointerProps, useCabinet } from "./useCabinet.ts"
 
 const ICON_PX = 30
@@ -92,6 +93,23 @@ function Score({ machine, t }: { machine: Machine; t: Copy }) {
   )
 }
 
+/** How far the run is ahead of the best one at the same time. */
+function Ghost({ machine, t }: { machine: Machine; t: Copy }) {
+  const delta = useHud(machine, (hud) => hud.ghostDelta)
+  if (delta === null) return null
+  const ahead = delta >= 0
+  return (
+    <span
+      className="ghost"
+      role="img"
+      aria-label={t.bar.ghost(formatScore(Math.abs(delta)), ahead)}
+      data-ahead={ahead}
+    >
+      {formatDelta(delta)}
+    </span>
+  )
+}
+
 function Hint({ machine }: { machine: Machine }) {
   return <p className="hint">{useHud(machine, (hud) => hud.hint)}</p>
 }
@@ -128,19 +146,67 @@ function SoundToggle({ t, backToGame }: { t: Copy; backToGame: () => void }) {
   )
 }
 
-function Result({ machine, t, timed }: { machine: Machine; t: Copy; timed: boolean }) {
+function ProgressBar({ machine, t }: { machine: Machine; t: Copy }) {
+  const progress = progressOf(useHud(machine, (hud) => hud))
+  const label =
+    progress.kind === "stage"
+      ? t.result.stage(progress.stage, progress.maxStage)
+      : progress.kind === "gap"
+        ? t.result.gap(formatScore(progress.points))
+        : progress.points > 0
+          ? t.result.gain(formatScore(progress.points))
+          : t.result.tie
+  return (
+    <>
+      <div
+        className="progress"
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progress.percent}
+        data-kind={progress.kind}
+      >
+        <span className="progress-fill" style={{ width: `${progress.percent}%` }} />
+        {progress.kind === "gain" && progress.mark < 100 && (
+          <span className="progress-mark" style={{ left: `${progress.mark}%` }} />
+        )}
+      </div>
+      <p className="text-sm font-bold">{label}</p>
+    </>
+  )
+}
+
+function Result({
+  machine,
+  t,
+  timed,
+  onRetry,
+}: {
+  machine: Machine
+  t: Copy
+  timed: boolean
+  onRetry: () => void
+}) {
   const over = useHud(machine, (hud) => hud.over)
   const score = useHud(machine, (hud) => hud.score)
   const record = useHud(machine, (hud) => hud.record)
+  const prevRecord = useHud(machine, (hud) => hud.prevRecord)
   if (!over) return null
   return (
     <div className="result" role="status">
       <p className="text-2xl font-black text-alarm">{timed ? t.result.time : t.result.overflow}</p>
       <p className="text-5xl font-black tabular-nums">{formatScore(score)}</p>
       <p className="font-bold">
-        {score > 0 && score === record ? t.result.best : t.result.record(formatScore(record))}
+        {score > prevRecord && score === record
+          ? t.result.best
+          : t.result.record(formatScore(record))}
       </p>
-      <p className="mt-2 text-sm font-bold text-mute">{t.result.again}</p>
+      <ProgressBar machine={machine} t={t} />
+      <Button className="replay" onPress={onRetry}>
+        <RotateCcw aria-hidden size={18} strokeWidth={3} />
+        {t.bar.retry}
+      </Button>
     </div>
   )
 }
@@ -152,6 +218,10 @@ export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
   const backToGame = () => canvas.current?.focus({ preventScroll: true })
   const retry = () => {
     machine.restart()
+    backToGame()
+  }
+  const replay = () => {
+    machine.retry()
     backToGame()
   }
   return (
@@ -171,7 +241,10 @@ export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
       </div>
       <div className="status">
         <Meter machine={machine} t={t} />
-        <Score machine={machine} t={t} />
+        <div className="tally">
+          <Score machine={machine} t={t} />
+          <Ghost machine={machine} t={t} />
+        </div>
         <BestIcon machine={machine} module={module} t={t} />
         <SoundToggle t={t} backToGame={backToGame} />
         <nav aria-label={t.bar.others} className="flex gap-1.5">
@@ -204,7 +277,7 @@ export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
           aria-label={t.bar.canvas}
           {...pointerProps(machine)}
         />
-        <Result machine={machine} t={t} timed={game.seconds !== null} />
+        <Result machine={machine} t={t} timed={game.seconds !== null} onRetry={replay} />
       </div>
     </section>
   )

@@ -16,7 +16,15 @@ const SIZE = { width: 390, height: 582 }
 const FRAME = 1 / 60
 const SEED = 1
 const MODULES = { "split-blade": splitBlade, "ice-fishing": iceFishing, "cork-pull": corkPull }
-const START: Reading = { score: 0, stage: 1, seconds: null, danger: 0, hint: "", over: false }
+const START: Reading = {
+  score: 0,
+  stage: 1,
+  maxStage: 7,
+  seconds: null,
+  danger: 0,
+  hint: "",
+  over: false,
+}
 const IDLE = { held: false, keys: new Set<string>() }
 
 const openPlay = (module: PlayModule): Play =>
@@ -126,6 +134,22 @@ describe("canvas", () => {
     const play = openPlay(module)
     play.draw(ctx, FRAME, false)
     expect(texts).toEqual([])
+  })
+
+  it.each(Object.entries(MODULES))("%s draws a busy run", (_slug, module) => {
+    const { ctx } = fakeCanvas()
+    const play = openPlay(module)
+    const at = module === splitBlade ? bladeSpot() : corkSpot()
+    play.press(at)
+    play.move({ x: at.x, y: at.y + 40 }, dragFrom(at))
+    play.draw(ctx, FRAME, false)
+    play.release({ x: at.x, y: at.y + 40 }, dragFrom(at))
+    for (let count = 0; count < 180; count += 1) {
+      play.step(FRAME, { held: count < 20, keys: IDLE.keys })
+      play.draw(ctx, FRAME, count % 2 === 0)
+    }
+    expect(Number.isInteger(play.read("en").score)).toBe(true)
+    expect(play.read("en").maxStage).toBe(module === iceFishing ? 6 : 7)
   })
 
   it.each(Object.entries(MODULES))("%s has a short hint in both languages", (_slug, module) => {
@@ -249,5 +273,83 @@ describe("machine", () => {
     machine.pointerDown(1, at, false)
     machine.detach()
     expect(record()).toMatchObject({ bestScore: 20, plays: 1 })
+  })
+
+  const frames = (machine: ReturnType<typeof fakeGame>["machine"], seconds: number) => {
+    for (let count = 0; count < seconds / FRAME; count += 1) machine.frame(ctx, FRAME, false)
+  }
+  const tap = (machine: ReturnType<typeof fakeGame>["machine"]) => {
+    machine.pointerDown(1, at, false)
+    machine.pointerUp(1, at)
+  }
+
+  it("keeps the best score from before the run for the result", () => {
+    const { machine, end } = fakeGame()
+    expect(machine.hud.state.prevRecord).toBe(0)
+    tap(machine)
+    end()
+    machine.frame(ctx, FRAME, false)
+    expect(machine.hud.state).toMatchObject({ score: 10, record: 10, prevRecord: 0 })
+    machine.restart()
+    expect(machine.hud.state).toMatchObject({ score: 0, record: 10, prevRecord: 10 })
+  })
+
+  it("races the pace of the best run from the first press to the end", () => {
+    const { machine, end } = fakeGame()
+    tap(machine)
+    frames(machine, 2.1)
+    tap(machine)
+    expect(machine.hud.state.ghostDelta).toBeNull()
+    end()
+    machine.frame(ctx, FRAME, false)
+    expect(record()).toMatchObject({ bestScore: 20, bestPace: [10, 20] })
+
+    const next = fakeGame()
+    frames(next.machine, 1)
+    expect(next.machine.hud.state.ghostDelta).toBeNull()
+    tap(next.machine)
+    frames(next.machine, 1.1)
+    expect(next.machine.hud.state).toMatchObject({ score: 10, ghostDelta: 5 })
+    frames(next.machine, 3)
+    expect(next.machine.hud.state.ghostDelta).toBe(-10)
+    next.end()
+    next.machine.frame(ctx, FRAME, false)
+    expect(next.machine.hud.state.ghostDelta).toBeNull()
+  })
+
+  it("restarts from the result with Enter at once, and with Space after a pause", () => {
+    const { machine, calls, end } = fakeGame()
+    const over = () => {
+      tap(machine)
+      end()
+      machine.frame(ctx, FRAME, false)
+      calls.length = 0
+    }
+    expect(machine.key("enter", true)).toBe(false)
+    over()
+    expect(machine.key("enter", true, true)).toBe(true)
+    expect(calls).not.toContain("open")
+    machine.key("enter", true)
+    expect(calls).toContain("open")
+    over()
+    expect(machine.key(" ", true)).toBe(true)
+    expect(calls).not.toContain("open")
+    frames(machine, 0.4)
+    machine.key(" ", true, true)
+    expect(calls).not.toContain("open")
+    machine.key(" ", true)
+    expect(calls).toContain("open")
+  })
+
+  it("does not retry from the result before it can be read", () => {
+    const { machine, calls, end } = fakeGame()
+    tap(machine)
+    end()
+    machine.frame(ctx, FRAME, false)
+    machine.retry()
+    expect(calls).not.toContain("open")
+    frames(machine, 0.4)
+    machine.retry()
+    expect(calls).toContain("open")
   })
 })

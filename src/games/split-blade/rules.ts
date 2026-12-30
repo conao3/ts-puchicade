@@ -8,6 +8,7 @@ import {
   radiusOf,
   removeBody,
   beginHand,
+  refillBlade,
 } from "../stack/world.ts"
 import type { Body, Piece, SupplyRule, Vessel, World, WorldEvent } from "../stack/world.ts"
 
@@ -15,6 +16,10 @@ export const EJECT_SPEED = 420
 /** A creature within this distance of the finger can be aimed at. */
 const LOCK_REACH = 70
 const BEVEL = 44
+/** A creature of a merge shines during this part of its age. A cut in this time is perfect. */
+const GLINT_S = [0.12, 0.36] as const
+const DOUBLE_BONUS = 150
+const JUST_BONUS = 100
 
 const SUPPLY: SupplyRule = { weights: [0, 3, 4, 4, 2], start: 1.35, end: 0.45, ramp: 75 }
 
@@ -112,15 +117,25 @@ export function previewShots(world: World, id: number, dir: Vec): Shot[] {
   })
 }
 
+/** Both halves will hit a match. */
+export const isDoubleLock = (shots: readonly Shot[]): boolean =>
+  shots.length > 0 && shots.every(({ hit }) => hit !== null)
+
+export const isGlinting = ({ freshMerge, age }: Body): boolean =>
+  freshMerge && age >= GLINT_S[0] && age <= GLINT_S[1]
+
 /** Split a stage k creature into two of stage k-1 that fly along the normal. */
 export function slash(world: World, id: number, dir: Vec): WorldEvent[] {
   const target = world.bodies.find((body) => body.id === id)
   if (!target || target.stage < 2 || target.fuse !== null || world.over) return []
-  if (world.blades <= 0) {
+  const free = world.feverLeft > 0
+  if (world.blades <= 0 && !free) {
     target.shake = 0.25
     return [{ kind: "dry", x: target.x, y: target.y, r: target.r }]
   }
-  world.blades -= 1
+  const double = isDoubleLock(previewShots(world, id, dir))
+  const just = isGlinting(target)
+  if (!free) world.blades -= 1
   removeBody(world, id)
   beginHand(world)
   const stage = target.stage - 1
@@ -136,6 +151,19 @@ export function slash(world: World, id: number, dir: Vec): WorldEvent[] {
     piece.vy = target.vy * 0.3 + y * EJECT_SPEED
     piece.splitPairId = pairId
     piece.outerPairIds = [...target.outerPairIds, target.splitPairId]
+    // One half keeps the star, so that a cut neither wastes nor copies it.
+    piece.star = target.star && side === 1
   }
-  return [{ kind: "slash", x: target.x, y: target.y, r: target.r, stage: target.stage, dir }]
+  const { x, y, r } = target
+  const events: WorldEvent[] = [{ kind: "slash", x, y, r, stage: target.stage, dir }]
+  for (const [label, hit, bonus] of [
+    ["double", double, DOUBLE_BONUS],
+    ["just", just, JUST_BONUS],
+  ] as const) {
+    if (!hit) continue
+    world.score += bonus
+    refillBlade(world)
+    events.push({ kind: "perfect", x, y, r, label })
+  }
+  return events
 }

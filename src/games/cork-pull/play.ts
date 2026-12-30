@@ -15,9 +15,21 @@ import { FLIGHT_S, drawCorkScene } from "./scene.ts"
 import type { Flight } from "./scene.ts"
 
 const WORDS = {
-  ja: { burst: "臨界ドカン!", pull: "白い輪のスライムをタップで抜く", drop: "落とす場所をタップ" },
+  ja: {
+    burst: "臨界ドカン!",
+    fever: "フィーバー!",
+    risk: "ハイリスク!",
+    star: "スター x3!",
+    direct: "ダイレクト!",
+    pull: "白い輪のスライムをタップで抜く",
+    drop: "落とす場所をタップ",
+  },
   en: {
     burst: "KABOOM!",
+    fever: "FEVER!",
+    risk: "HIGH RISK!",
+    star: "STAR x3!",
+    direct: "DIRECT!",
     pull: "Tap a white-ringed slime to pull it",
     drop: "Tap a spot to drop it",
   },
@@ -39,7 +51,7 @@ export function open({ size: firstSize, seed, lang }: OpenOptions): Play {
   const view = () => fitView(size, world.vessel.floorY)
   const field = (at: Vec) => toField(view(), at)
   const feed = (events: WorldEvent[]) => {
-    feedWorld(fx, events, WORDS[lang()].burst)
+    feedWorld(fx, events, WORDS[lang()])
     for (const event of events) {
       if (event.kind !== "pull") continue
       const { stage, x, y, r } = event
@@ -80,6 +92,7 @@ export function open({ size: firstSize, seed, lang }: OpenOptions): Play {
     read: (current) => ({
       score: world.score,
       stage: world.best,
+      maxStage: TOP_STAGE,
       seconds: null,
       danger: dangerOf(world),
       hint: plug.pocket === null ? WORDS[current].pull : WORDS[current].drop,

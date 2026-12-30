@@ -33,7 +33,28 @@ const TOUCH_RATIO = 1.012
 const GROW_S = 0.1
 /** Pause before a merged creature can merge again, so that chains can be followed. */
 const MERGE_REST_S = 0.07
-const COMBO_S = 0.8
+const COMBO_S = 2.4
+const COMBO_MIN_S = 1.15
+/** Every step of a chain leaves this much less time for the next one. */
+const COMBO_TIGHTEN_S = 0.12
+/** Merges in this upper part of the space under the overflow line pay more. */
+const RISK_DEPTH = 0.35
+const RISK_RATE = 1.5
+const DIRECT_RATE = 1.5
+const STAR_RATE = 3
+const FEVER_RATE = 2
+const MAX_CHAIN_RATE = 10
+export const FEVER_S = 6
+export const FEVER_CHAIN = 5
+const FEVER_COOLDOWN_S = 18
+/** The supply slows down for a while after a fever. */
+export const BREATHER_S = 3
+const BREATHER_PACE = 0.55
+/** Supplies before the first star may come. */
+export const STAR_FROM = 4
+const STAR_CHANCE = 0.07
+/** After this many supplies without a star, the next one is a star. */
+export const STAR_PITY = 18
 /** Give the first move some time before the supply starts. */
 const FIRST_SUPPLY_S = 2.2
 const SUPPLY_TRIES = 6
@@ -68,6 +89,12 @@ export type Body = {
   fuse: number | null
   /** Time left of the shake that means it cannot be moved. */
   shake: number
+  /** Pays more when it merges. */
+  star: boolean
+  /** Made by a merge that scored. */
+  freshMerge: boolean
+  /** Time left in which a merge counts as a direct drop. */
+  directDropLeft: number
 }
 
 export type WorldEvent =
@@ -79,6 +106,10 @@ export type WorldEvent =
       stage: number
       chain: number
       silent: boolean
+      /** Merged near the overflow line. */
+      risk: boolean
+      star: boolean
+      direct: boolean
     }
   | { kind: "burst"; x: number; y: number; r: number; chain: number }
   | { kind: "slash"; x: number; y: number; r: number; stage: number; dir: Vec }
@@ -88,6 +119,8 @@ export type WorldEvent =
   | { kind: "pull"; x: number; y: number; r: number; stage: number }
   | { kind: "drop"; x: number; y: number; r: number; stage: number }
   | { kind: "supply"; x: number; y: number; r: number; stage: number }
+  | { kind: "fever"; x: number; y: number; r: number }
+  | { kind: "perfect"; x: number; y: number; r: number; label: "double" | "just" }
   | { kind: "over" }
 
 export type Supply = {
@@ -95,6 +128,7 @@ export type Supply = {
   x: number
   left: number
   interval: number
+  star: boolean
 }
 
 export type SupplyRule = {
@@ -118,17 +152,33 @@ export type World = {
   chain: number
   bestChain: number
   comboLeft: number
+  /** comboLeft right after the last merge. */
+  comboMax: number
   /** While this is 0, a merge counts as one that happened by itself. */
   handLeft: number
   blades: number
   bladeRegen: number
   danger: number
   over: boolean
+  /** While this is above 0, scores double and the rules of the game loosen. */
+  feverLeft: number
+  /** Time until a chain can start the next fever. */
+  feverCooldown: number
+  breatherLeft: number
   supply: Supply
+  supplyCount: number
+  /** Supplies since the last star. */
+  starPity: number
   rule: SupplyRule
 }
 
 export type Piece = { stage: number; x: number; h: number }
+
+export const comboDuration = (chain: number): number =>
+  Math.max(COMBO_MIN_S, COMBO_S - (chain - 1) * COMBO_TIGHTEN_S)
+
+/** Merges above this height pay the risk bonus. */
+export const riskY = ({ lineY, floorY }: Vessel): number => lineY + (floorY - lineY) * RISK_DEPTH
 
 export const radiusOf = (stage: number): number => RADII[stage - 1]!
 
@@ -160,6 +210,9 @@ export function createBody(id: number, stage: number, x: number, y: number): Bod
     outerPairIds: [],
     fuse: null,
     shake: 0,
+    star: false,
+    freshMerge: false,
+    directDropLeft: 0,
   }
 }
 
@@ -194,7 +247,7 @@ function nextSupply(
   rng: Rng,
   bodies: readonly Body[],
   floorY: number,
-): Supply {
+): Omit<Supply, "star"> {
   const stage = pickStage(rule.weights, rng)
   const r = radiusOf(stage)
   const interval = rule.start + (rule.end - rule.start) * Math.min(1, time / rule.ramp)
@@ -232,12 +285,22 @@ export function createWorld(
     chain: 0,
     bestChain: 0,
     comboLeft: 0,
+    comboMax: 0,
     handLeft: 0,
     blades: MAX_BLADES,
     bladeRegen: 0,
     danger: 0,
     over: false,
-    supply: { ...nextSupply(rule, 0, rng, bodies, vessel.floorY), left: FIRST_SUPPLY_S },
+    feverLeft: 0,
+    feverCooldown: 0,
+    breatherLeft: 0,
+    supply: {
+      ...nextSupply(rule, 0, rng, bodies, vessel.floorY),
+      left: FIRST_SUPPLY_S,
+      star: false,
+    },
+    supplyCount: 0,
+    starPity: 0,
     rule,
   }
 }
@@ -297,12 +360,28 @@ export function pushOutward(
 function countCombo(world: World): number {
   world.chain = world.comboLeft > 0 ? world.chain + 1 : 1
   world.bestChain = Math.max(world.bestChain, world.chain)
-  world.comboLeft = COMBO_S
+  world.comboMax = comboDuration(world.chain)
+  world.comboLeft = world.comboMax
   if (world.handLeft > 0) world.handLeft = HAND_S
   return world.chain
 }
 
-const multiplierOf = (world: World): number => (world.handLeft > 0 ? world.chain : 1)
+const multiplierOf = (world: World): number =>
+  (world.handLeft > 0 ? Math.min(MAX_CHAIN_RATE, world.chain) : 1) *
+  (world.feverLeft > 0 ? FEVER_RATE : 1)
+
+/** Give one blade back. */
+export function refillBlade(world: World): void {
+  if (world.blades >= MAX_BLADES) return
+  world.blades += 1
+  if (world.blades === MAX_BLADES) world.bladeRegen = 0
+}
+
+function startFever(world: World, { x, y, r }: Body, events: WorldEvent[]): void {
+  world.feverLeft = FEVER_S
+  world.feverCooldown = FEVER_COOLDOWN_S
+  events.push({ kind: "fever", x, y, r })
+}
 
 function fuse(world: World, a: Body, b: Body, events: WorldEvent[]): void {
   const silent = isSiblingPair(a, b)
@@ -313,17 +392,21 @@ function fuse(world: World, a: Body, b: Body, events: WorldEvent[]): void {
   merged.vy = (a.vy + b.vy) / 2
   merged.r = a.r
   if (stage === TOP_STAGE) merged.fuse = BURST_FUSE_S
+  const risk = !silent && merged.y < riskY(world.vessel)
+  const star = !silent && (a.star || b.star)
+  const direct = !silent && (a.directDropLeft > 0 || b.directDropLeft > 0)
   if (silent) {
     merged.outerPairIds = a.outerPairIds.slice(0, -1)
     merged.splitPairId = a.outerPairIds.at(-1) ?? null
+    merged.star = a.star || b.star
   } else {
     countCombo(world)
-    world.score += 5 * 2 ** stage * multiplierOf(world)
+    merged.freshMerge = true
+    const bonus = (risk ? RISK_RATE : 1) * (direct ? DIRECT_RATE : 1) * (star ? STAR_RATE : 1)
+    world.score += Math.round(5 * 2 ** stage * multiplierOf(world) * bonus)
     world.best = Math.max(world.best, stage)
-    if (world.blades < MAX_BLADES) {
-      world.blades += 1
-      if (world.blades === MAX_BLADES) world.bladeRegen = 0
-    }
+    refillBlade(world)
+    if (star) refillBlade(world)
     pushOutward(
       world,
       merged,
@@ -333,7 +416,12 @@ function fuse(world: World, a: Body, b: Body, events: WorldEvent[]): void {
     )
   }
   const { x, y } = merged
-  events.push({ kind: "merge", x, y, r: radiusOf(stage), stage, chain: world.chain, silent })
+  const flags = { silent, risk, star, direct }
+  events.push({ kind: "merge", x, y, r: radiusOf(stage), stage, chain: world.chain, ...flags })
+  const byHand = !silent && world.handLeft > 0
+  if (byHand && world.chain >= FEVER_CHAIN && world.feverCooldown <= 0) {
+    startFever(world, merged, events)
+  }
 }
 
 function burst(world: World, body: Body, events: WorldEvent[]): void {
@@ -342,6 +430,7 @@ function burst(world: World, body: Body, events: WorldEvent[]): void {
   world.score += 2000 * multiplierOf(world)
   pushOutward(world, body, BURST_REACH, BURST_SPEED)
   events.push({ kind: "burst", x: body.x, y: body.y, r: body.r, chain })
+  startFever(world, body, events)
 }
 
 function mergeTouching(world: World, events: WorldEvent[]): void {
@@ -371,6 +460,7 @@ function move(body: Body): void {
   body.y += body.vy * STEP_S
   body.age += STEP_S
   body.shake = Math.max(0, body.shake - STEP_S)
+  body.directDropLeft = Math.max(0, body.directDropLeft - STEP_S)
   if (body.fuse !== null) {
     body.fuse -= STEP_S
     body.r = radiusOf(TOP_STAGE) * (1 + 0.16 * (1 - body.fuse / BURST_FUSE_S))
@@ -443,14 +533,25 @@ function solve(world: World): void {
   }
 }
 
+/** Stars come by chance, but never too late. */
+function rollStar(world: World, rng: Rng): boolean {
+  if (world.supplyCount < STAR_FROM) return false
+  const star = world.starPity >= STAR_PITY || rng() < STAR_CHANCE
+  world.starPity = star ? 0 : world.starPity + 1
+  return star
+}
+
 function feedSupply(world: World, rng: Rng, events: WorldEvent[]): void {
-  world.supply.left -= STEP_S
+  world.supply.left -= STEP_S * (world.breatherLeft > 0 ? BREATHER_PACE : 1)
   if (world.supply.left > 0) return
-  const { stage, x } = world.supply
+  const { stage, x, star } = world.supply
   const body = addBody(world, stage, x, SPAWN_Y)
   body.vy = 160
+  body.star = star
+  world.supplyCount += 1
   events.push({ kind: "supply", x, y: SPAWN_Y, r: body.r, stage })
-  world.supply = nextSupply(world.rule, world.time, rng, world.bodies, world.vessel.floorY)
+  const next = nextSupply(world.rule, world.time, rng, world.bodies, world.vessel.floorY)
+  world.supply = { ...next, star: rollStar(world, rng) }
 }
 
 export const isOverflowing = (body: Body, { lineY }: Vessel): boolean =>
@@ -465,13 +566,23 @@ function watchOverflow(world: World, events: WorldEvent[]): void {
   events.push({ kind: "over" })
 }
 
+function runTimers(world: World): void {
+  world.comboLeft = Math.max(0, world.comboLeft - STEP_S)
+  if (world.comboLeft === 0) world.chain = 0
+  world.handLeft = Math.max(0, world.handLeft - STEP_S)
+  world.feverCooldown = Math.max(0, world.feverCooldown - STEP_S)
+  world.breatherLeft = Math.max(0, world.breatherLeft - STEP_S)
+  if (world.feverLeft === 0) return
+  world.feverLeft = Math.max(0, world.feverLeft - STEP_S)
+  if (world.feverLeft === 0) world.breatherLeft = BREATHER_S
+}
+
 /** Advance by STEP_S. Pass null to stop the supply. */
 export function stepWorld(world: World, rng: Rng | null): WorldEvent[] {
   const events: WorldEvent[] = []
   if (world.over) return events
   world.time += STEP_S
-  world.comboLeft = Math.max(0, world.comboLeft - STEP_S)
-  world.handLeft = Math.max(0, world.handLeft - STEP_S)
+  runTimers(world)
   if (world.blades < MAX_BLADES) {
     world.bladeRegen += STEP_S
     if (world.bladeRegen >= BLADE_REGEN_S) {
@@ -490,11 +601,10 @@ export function stepWorld(world: World, rng: Rng | null): WorldEvent[] {
   return events
 }
 
-/** Start a new chain that belongs to this move. */
+/** The merges that follow belong to this move. A chain that is still alive goes on. */
 export function beginHand(world: World): void {
   world.handLeft = HAND_S
-  world.chain = 0
-  world.comboLeft = 0
+  if (world.comboLeft <= 0) world.chain = 0
 }
 
 export function clampX(stage: number, x: number): number {

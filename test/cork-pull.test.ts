@@ -2,14 +2,21 @@ import { describe, expect, it } from "vite-plus/test"
 import {
   PLUG_KEY_ID,
   PLUG_LAYOUT,
+  canPull,
   createPlug,
+  dropMatch,
+  keyCorks,
   plugVessel,
   tapPlug,
 } from "../src/games/cork-pull/rules.ts"
 import type { Plug } from "../src/games/cork-pull/rules.ts"
+import { drawCorkScene } from "../src/games/cork-pull/scene.ts"
+import { createFx } from "../src/games/shared/fx.ts"
 import { seededRng } from "../src/games/shared/random.ts"
 import { STEP_S, createWorld, nearMisses, stepWorld } from "../src/games/stack/world.ts"
 import type { Piece, WorldEvent } from "../src/games/stack/world.ts"
+import { fitView } from "../src/games/shared/view.ts"
+import { fakeCanvas } from "./canvas.ts"
 
 const FLOOR = 520
 const QUIET = { weights: [1], start: 1e6, end: 1e6, ramp: 1 }
@@ -96,5 +103,81 @@ describe("cork pull", () => {
     plug.world.supply.left = 0
     stepWorld(plug.world, rng)
     expect(plug.world.supply.interval).toBeCloseTo(0.52)
+  })
+})
+
+const STACK: Piece[] = [
+  { stage: 2, x: 180, h: 30 },
+  { stage: 2, x: 60, h: 100 },
+  { stage: 4, x: 60, h: 164 },
+]
+
+const scoreAfter = (late: boolean) => {
+  const plug = plugOf(STACK.slice(0, 1))
+  plug.pocket = 2
+  tapPlug(plug, { x: 180, y: 0 })
+  const dropped = plug.world.bodies.at(-1)!
+  expect(dropped.directDropLeft).toBe(0.9)
+  if (late) dropped.directDropLeft = 0.1
+  const [event] = run(plug, 0.9).filter(({ kind }) => kind === "merge")
+  expect(event).toMatchObject({ stage: 3, direct: !late, risk: false })
+  return plug.world.score
+}
+
+describe("cork pull timing", () => {
+  it("lets stage 3 out only during a fever", () => {
+    const plug = plugOf([{ stage: 3, x: 180, h: 100 }])
+    const [body] = plug.world.bodies
+    expect([canPull(body!), canPull(body!, plug.world)]).toEqual([false, false])
+    expect(tapPlug(plug, body!)[0]!.kind).toBe("heavy")
+    plug.world.feverLeft = 1
+    expect(canPull(body!, plug.world)).toBe(true)
+    expect(canPull({ ...body!, stage: 4 }, plug.world)).toBe(false)
+    expect(tapPlug(plug, body!)[0]!.kind).toBe("pull")
+    expect(plug.pocket).toBe(3)
+    plug.world.feverLeft = 0
+    expect(tapPlug(plug, { x: 180, y: 0 })[0]).toMatchObject({ kind: "drop", stage: 3 })
+  })
+
+  it("marks the small creature that holds a pair apart", () => {
+    const { world } = plugOf([...NOTCH, { stage: 1, x: 40, h: 300 }])
+    expect([...keyCorks(world)]).toEqual([0])
+    world.bodies = world.bodies.filter(({ id }) => id !== 2)
+    expect(keyCorks(world).size).toBe(0)
+  })
+
+  it("finds a match only when it is the first creature in the column", () => {
+    const { world } = plugOf(STACK)
+    expect(dropMatch(world, 2, 180)?.id).toBe(0)
+    expect(dropMatch(world, 1, 180)).toBeNull()
+    expect(dropMatch(world, 2, 60)).toBeNull()
+    expect(dropMatch(world, 2, 320)).toBeNull()
+  })
+
+  it("pays 1.5 times when a drop merges at once, but not later", () => {
+    expect([scoreAfter(false), scoreAfter(true)]).toEqual([60, 40])
+  })
+
+  it("keeps a star through the pocket", () => {
+    const plug = plugOf([{ stage: 1, x: 180, h: 100 }])
+    plug.world.bodies[0]!.star = true
+    tapPlug(plug, plug.world.bodies[0]!)
+    expect(plug.pocketStar).toBe(true)
+    tapPlug(plug, { x: 100, y: 0 })
+    expect([plug.world.bodies[0]!.star, plug.pocketStar]).toEqual([true, false])
+  })
+
+  it("draws the aim of a drop, the rings and the pocket", () => {
+    const { ctx, texts } = fakeCanvas()
+    const plug = plugOf([...NOTCH, { stage: 3, x: 300, h: 200 }])
+    plug.world.feverLeft = 1
+    const view = fitView({ width: 390, height: 582 }, FLOOR)
+    const scene = { view, plug, flight: null, invite: false }
+    drawCorkScene(ctx, { ...scene, dropX: null }, createFx(), 1 / 60)
+    Object.assign(plug, { pocket: 3, pocketStar: true })
+    for (const dropX of [null, 100, 300]) {
+      drawCorkScene(ctx, { ...scene, dropX }, createFx(), 1 / 60)
+    }
+    expect(texts).toEqual([])
   })
 })
