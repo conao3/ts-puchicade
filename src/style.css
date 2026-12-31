@@ -52,9 +52,23 @@
 }
 
 @layer components {
+  html:has(.game-page),
+  body:has(.game-page) {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .game-page {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   .cabinet {
-    @apply flex h-dvh flex-col overflow-hidden select-none;
-    padding-top: env(safe-area-inset-top);
+    @apply flex h-full flex-col overflow-hidden select-none;
+    touch-action: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
   }
@@ -132,13 +146,53 @@
     outline: 2px solid var(--color-hot);
   }
 
+  .rank-open,
   .sound {
-    @apply ml-auto flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-line/60 hover:bg-line;
+    @apply flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-line/60 hover:bg-line;
     touch-action: manipulation;
+  }
+
+  .rank-open {
+    @apply ml-auto;
   }
 
   .sound[aria-pressed="false"] {
     @apply text-mute;
+  }
+
+  .game-info {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: none;
+    flex-direction: column;
+    background: var(--color-paper);
+  }
+
+  .game-page[data-sheet] .game-info {
+    display: flex;
+    animation: sheet-in 0.22s ease-out;
+  }
+
+  .sheet-bar {
+    @apply flex shrink-0 items-center gap-2 border-b-2 border-line bg-paper px-3 py-2;
+  }
+
+  .sheet-title {
+    @apply min-w-0 flex-1 truncate text-sm font-black;
+  }
+
+  .sheet-close {
+    @apply flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-line/60 px-2.5 text-sm font-extrabold whitespace-nowrap hover:bg-line;
+    touch-action: manipulation;
+  }
+
+  .sheet-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
 
   .hints {
@@ -151,6 +205,7 @@
 
   .how {
     @apply flex h-full items-center gap-0.5 text-mute underline underline-offset-2;
+    touch-action: manipulation;
   }
 
   .field {
@@ -164,6 +219,7 @@
 
   .result {
     @apply absolute top-1/2 left-1/2 flex max-h-[calc(100%-1rem)] w-80 -translate-x-1/2 -translate-y-1/2 flex-col items-stretch overflow-y-auto rounded-3xl border-4 border-ink bg-paper px-4 py-4 text-center whitespace-nowrap;
+    touch-action: pan-y;
     box-shadow:
       inset 0 3px 0 rgb(255 255 255 / 0.85),
       0 6px 0 var(--color-ink),
@@ -375,14 +431,65 @@
   }
 }
 
+@media (min-width: 64rem) and (hover: hover) and (pointer: fine) {
+  @layer components {
+    html:has(.game-page),
+    body:has(.game-page) {
+      height: auto;
+      overflow: visible;
+      overscroll-behavior: auto;
+    }
+
+    .game-page {
+      position: static;
+      inset: auto;
+      overflow: visible;
+      overscroll-behavior: auto;
+    }
+
+    .cabinet {
+      height: 100svh;
+      touch-action: auto;
+    }
+
+    .game-info,
+    .game-page[data-sheet] .game-info {
+      position: static;
+      inset: auto;
+      z-index: auto;
+      display: block;
+      animation: none;
+    }
+
+    .sheet-bar {
+      display: none;
+    }
+
+    .sheet-body {
+      overflow: visible;
+    }
+  }
+}
+
 @keyframes pop {
   from {
     scale: 0.6;
   }
 }
 
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .result {
+    animation: none;
+  }
+
+  .game-page[data-sheet] .game-info {
     animation: none;
   }
 

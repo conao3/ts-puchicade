@@ -43,16 +43,18 @@ const isControl = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || target.closest("a, button, input, textarea, select") !== null)
 
-function listenToKeys(machine: Machine): () => void {
+function listenToKeys(machine: Machine, isPaused: () => boolean): () => void {
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.ctrlKey || event.metaKey || event.altKey || isControl(event.target)) return
+    if (isPaused() || event.ctrlKey || event.metaKey || event.altKey || isControl(event.target)) {
+      return
+    }
     if (machine.key(event.key.toLowerCase(), true)) {
       unlockSound()
       event.preventDefault()
     }
   }
   const onKeyUp = (event: KeyboardEvent) => {
-    if (isControl(event.target)) return
+    if (isPaused() || isControl(event.target)) return
     machine.key(event.key.toLowerCase(), false)
   }
   window.addEventListener("keydown", onKeyDown)
@@ -63,12 +65,17 @@ function listenToKeys(machine: Machine): () => void {
   }
 }
 
-function runOn(canvas: HTMLCanvasElement, machine: Machine): () => void {
+function runOn(
+  canvas: HTMLCanvasElement,
+  machine: Machine,
+  initialPaused: boolean,
+): { stop: () => void; setPaused: (paused: boolean) => void } {
   const ctx = canvas.getContext("2d")!
   const calm = matchMedia("(prefers-reduced-motion: reduce)")
   let ratio = 1
   let handle = 0
   let last = performance.now()
+  let paused = initialPaused
 
   const draw = (seconds: number) => {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
@@ -83,33 +90,56 @@ function runOn(canvas: HTMLCanvasElement, machine: Machine): () => void {
     draw(0)
   }
   const loop = (now: number) => {
+    if (paused) {
+      handle = 0
+      return
+    }
     handle = requestAnimationFrame(loop)
     const elapsed = (now - last) / 1000
     last = now
     draw(elapsed)
   }
+  const setPaused = (next: boolean) => {
+    if (next === paused) return
+    paused = next
+    if (paused) {
+      cancelAnimationFrame(handle)
+      handle = 0
+      machine.cancel()
+      return
+    }
+    last = performance.now()
+    draw(0)
+    handle = requestAnimationFrame(loop)
+  }
 
   const sizes = new ResizeObserver(resize)
   sizes.observe(canvas)
   resize()
-  const stopKeys = listenToKeys(machine)
+  const stopKeys = listenToKeys(machine, () => paused)
   window.addEventListener("blur", machine.cancel)
   document.addEventListener("visibilitychange", machine.cancel)
-  handle = requestAnimationFrame(loop)
-  return () => {
-    cancelAnimationFrame(handle)
-    sizes.disconnect()
-    stopKeys()
-    window.removeEventListener("blur", machine.cancel)
-    document.removeEventListener("visibilitychange", machine.cancel)
+  if (!paused) handle = requestAnimationFrame(loop)
+  return {
+    stop: () => {
+      cancelAnimationFrame(handle)
+      sizes.disconnect()
+      stopKeys()
+      window.removeEventListener("blur", machine.cancel)
+      document.removeEventListener("visibilitychange", machine.cancel)
+    },
+    setPaused,
   }
 }
 
 export function useCabinet(
   game: GameEntry,
   lang: Lang,
+  paused = false,
 ): { machine: Machine; module: PlayModule | null; canvas: RefObject<HTMLCanvasElement | null> } {
   const canvas = useRef<HTMLCanvasElement>(null)
+  const pausedRef = useRef(paused)
+  const setPausedRef = useRef<(paused: boolean) => void>(() => {})
   const [module, setModule] = useState<PlayModule | null>(null)
   const [machine] = useState(() =>
     createMachine(
@@ -131,17 +161,25 @@ export function useCabinet(
   useEffect(() => machine.setLang(lang), [machine, lang])
 
   useEffect(() => {
+    pausedRef.current = paused
+    setPausedRef.current(paused)
+  }, [paused])
+
+  useEffect(() => {
     let live = true
     let stop = () => {}
     void loadPlay(game.slug).then((loaded) => {
       if (!live || !canvas.current) return
       setModule(loaded)
-      stop = runOn(canvas.current, machine)
+      const controls = runOn(canvas.current, machine, pausedRef.current)
+      setPausedRef.current = controls.setPaused
+      stop = controls.stop
       machine.attach(loaded)
     })
     return () => {
       live = false
       stop()
+      setPausedRef.current = () => {}
       machine.detach()
     }
   }, [game.slug, machine])

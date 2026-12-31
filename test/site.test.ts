@@ -51,6 +51,30 @@ describe("routes", () => {
     const cards = readdirSync(join(root, "public/og"))
     expect(new Set(cards)).toEqual(new Set(ROUTES.map(cardName)))
   })
+
+  it("uses a viewport without safe-area cover", () => {
+    const template = read("index.html")
+    expect(template).toContain(
+      '<meta name="viewport" content="width=device-width, initial-scale=1" />',
+    )
+    expect(template).not.toContain("viewport-fit")
+  })
+
+  it("wraps game pages in the info sheet shell and keeps the footer inside it", () => {
+    for (const route of ROUTES) {
+      const html = files.get(routeFile(route)) ?? ""
+      if (route.slug) {
+        expect(html).toContain('class="game-page"')
+        expect(html).toContain('class="sheet-bar"')
+        expect(html).toContain('class="sheet-body"')
+        expect(html).not.toContain('role="dialog"')
+        expect(html.indexOf('class="sheet-body"')).toBeLessThan(html.indexOf("<footer"))
+      } else {
+        expect(html).not.toContain('class="game-page"')
+        expect(html).not.toContain('class="sheet-body"')
+      }
+    }
+  })
 })
 
 describe.each(ROUTES.map((route) => [routePath(route) || "/", route] as const))(

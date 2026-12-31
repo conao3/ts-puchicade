@@ -1,5 +1,5 @@
 import { useSelector } from "@tanstack/react-store"
-import { ArrowDown, ArrowLeft, RotateCcw, Volume2, VolumeX } from "lucide-react"
+import { ArrowLeft, BookOpen, RotateCcw, Trophy, Volume2, VolumeX } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Button, Link } from "react-aria-components"
 import { showTransitionAd } from "../ads/adBreak.ts"
@@ -134,6 +134,7 @@ function Result({
   leaving,
   onLeave,
   onRestart,
+  onOpenRanking,
 }: {
   machine: Machine
   game: GameEntry
@@ -141,6 +142,7 @@ function Result({
   leaving: boolean
   onLeave: (name: "retry" | "next-game", go: () => void) => Promise<void>
   onRestart: () => void
+  onOpenRanking?: () => void
 }) {
   const hud = useHud(machine, (state) => (state.over ? state : null))
   if (!hud) return null
@@ -152,15 +154,33 @@ function Result({
       leaving={leaving}
       onLeave={onLeave}
       onRestart={onRestart}
+      onOpenRanking={onOpenRanking}
     />
   )
 }
 
-export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
+export function Cabinet({
+  game,
+  lang,
+  paused = false,
+  onOpenInfo,
+}: {
+  game: GameEntry
+  lang: Lang
+  paused?: boolean
+  onOpenInfo?: (target: "ranking" | "how-to") => void
+}) {
   const t = COPY[lang]
-  const { machine, module, canvas } = useCabinet(game, lang)
+  const { machine, module, canvas } = useCabinet(game, lang, paused)
   const [leaving, setLeaving] = useState(false)
   const leavingRef = useRef(false)
+  const wasPaused = useRef(false)
+  useEffect(() => {
+    if (wasPaused.current && !paused && !machine.hud.state.over) {
+      canvas.current?.focus({ preventScroll: true })
+    }
+    wasPaused.current = paused
+  }, [paused, machine, canvas])
   // A button would take the next key press if it kept the focus.
   const backToGame = () => canvas.current?.focus({ preventScroll: true })
   const restart = () => {
@@ -211,13 +231,29 @@ export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
         <Meter machine={machine} t={t} />
         <Score machine={machine} t={t} />
         <BestIcon machine={machine} module={module} t={t} />
+        <Button
+          className="rank-open"
+          aria-label={t.ranking.heading}
+          preventFocusOnPress
+          onPress={() => onOpenInfo?.("ranking")}
+        >
+          <Trophy aria-hidden size={18} strokeWidth={2.5} />
+        </Button>
         <SoundToggle t={t} backToGame={backToGame} />
       </div>
       <div className="hints">
         <Hint machine={machine} />
-        <a href="#how-to" className="how">
+        <a
+          href="#how-to"
+          className="how"
+          onClick={(event) => {
+            if (!onOpenInfo) return
+            event.preventDefault()
+            onOpenInfo("how-to")
+          }}
+        >
           {t.bar.how}
-          <ArrowDown aria-hidden size={13} strokeWidth={3} />
+          <BookOpen aria-hidden size={13} strokeWidth={3} />
         </a>
       </div>
       <div className="field">
@@ -236,6 +272,7 @@ export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
           leaving={leaving}
           onLeave={leaveResult}
           onRestart={restart}
+          onOpenRanking={onOpenInfo ? () => onOpenInfo("ranking") : undefined}
         />
       </div>
     </section>

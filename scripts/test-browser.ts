@@ -105,7 +105,14 @@ const site = process.env.SITE_URL ?? `http://127.0.0.1:${address.port}${SITE_BAS
 type Reply = any
 
 const profile = await mkdtemp(join(tmpdir(), "puchicade-"))
-const flags = ["--headless=new", "--no-first-run", "--disable-gpu", "--disable-dev-shm-usage"]
+// Headless Chromium reports no hover and no fine pointer until a mouse is present.
+const flags = [
+  "--headless=new",
+  "--no-first-run",
+  "--disable-gpu",
+  "--disable-dev-shm-usage",
+  "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
+]
 const chrome = spawn(
   process.env.CHROMIUM ?? "chromium",
   [...flags, "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"],
@@ -425,6 +432,13 @@ async function checkGames(size: Size): Promise<string> {
       const name = `${size.name} ${lang} ${slug}`
       await page.goto(routePath({ lang, slug }), PLAYING)
       shares.push(await checkLayout(page, name))
+      if (size.touch) {
+        assert.ok(
+          await page.run("document.documentElement.scrollHeight <= innerHeight"),
+          `${name} locks the document`,
+        )
+        assert.equal(await page.run("window.scrollY"), 0, `${name} starts at the top`)
+      }
       await page.shot(`${slug}-${lang}`)
       await page.until(pictures("img:not([loading])"), `${name} shows its pictures`)
       if (lang === "en") continue
@@ -439,14 +453,60 @@ async function checkGames(size: Size): Promise<string> {
       if (slug !== "ice-fishing") assert.ok(saved.bestScore >= 240, `${name} saves the score`)
 
       await page.click(".how")
-      await page.until(`scrollY > innerHeight * 0.5`, "the guide link scrolls")
-      await page.run(TO_FOOTER)
-      await page.until(
-        `(({ top, width }) => top < innerHeight && width === document.documentElement.clientWidth)(document.querySelector("footer").getBoundingClientRect())`,
-        "the footer is on the page",
-      )
-      await page.until(pictures("img"), `${name} shows every picture`)
-      await page.shot(`${slug}-full`, true)
+      if (size.touch) {
+        await page.until(
+          `document.querySelector('.game-page[data-sheet="how-to"]') && (() => { const r = document.querySelector("#how-to").getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight && r.bottom <= innerHeight })()`,
+          "the guide link opens the how-to sheet",
+        )
+        assert.equal(await page.run("window.scrollY"), 0, `${name} keeps the page still`)
+        await page.until(
+          `document.activeElement?.classList.contains("sheet-close")`,
+          "the sheet moves the focus to its close button",
+        )
+        await page.run(TO_FOOTER)
+        await page.until(
+          `document.querySelector(".sheet-body").scrollTop > 0 && (({ top, width }) => top < innerHeight && width === document.documentElement.clientWidth)(document.querySelector("footer").getBoundingClientRect())`,
+          "the footer is in the sheet",
+        )
+        await page.until(pictures("img"), `${name} shows every picture`)
+        await page.shot(`${slug}-full`, true)
+        await page.click(".sheet-close")
+        await page.until(`!document.querySelector(".game-page[data-sheet]")`, "the sheet closes")
+        assert.equal(await page.run("window.scrollY"), 0, `${name} stays at the top`)
+        await page.until(
+          `document.activeElement?.className === "stage"`,
+          "closing the sheet returns the focus to the game",
+        )
+        assert.ok(
+          await page.run("document.documentElement.scrollHeight <= innerHeight"),
+          `${name} stays locked`,
+        )
+        await page.click(".rank-open")
+        await page.until(
+          `document.querySelector('.game-page[data-sheet="ranking"]') && (() => { const r = document.querySelector("#ranking").getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight && r.width > 0 })()`,
+          "the rank button opens the ranking sheet",
+        )
+        await page.click(".sheet-close")
+        await page.until(
+          `!document.querySelector(".game-page[data-sheet]")`,
+          "the ranking sheet closes",
+        )
+        assert.equal(await page.run("window.scrollY"), 0, `${name} returns to the game`)
+      } else {
+        await page.until(`scrollY > innerHeight * 0.5`, "the guide link scrolls")
+        assert.equal(
+          await page.run(`document.querySelector(".game-page[data-sheet]")`),
+          null,
+          "desktop does not open the sheet",
+        )
+        await page.run(TO_FOOTER)
+        await page.until(
+          `(({ top, width }) => top < innerHeight && width === document.documentElement.clientWidth)(document.querySelector("footer").getBoundingClientRect())`,
+          "the footer is on the page",
+        )
+        await page.until(pictures("img"), `${name} shows every picture`)
+        await page.shot(`${slug}-full`, true)
+      }
     }
     assert.deepEqual(page.problems, [])
   } finally {
@@ -725,22 +785,49 @@ async function checkRanking(size: Size): Promise<string> {
     await page.until(`${rows} === 21 && ${own}`, "the ranking shows the player below the top")
     assert.match(await page.run(`${own}.textContent`), /^25位rR rあなた/)
     await page.click(".rank-saved a")
-    await page.until("scrollY > innerHeight * 0.5", "the link opens the ranking")
-    await sleep(700)
-    assert.deepEqual(
+    if (size.touch) {
+      await page.until(
+        `document.querySelector('.game-page[data-sheet="ranking"]') && (() => { const r = document.querySelector("#ranking").getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight && r.width > 0 })()`,
+        "the link opens the ranking sheet",
+      )
+      assert.equal(await page.run("scrollY"), 0, "the ranking sheet keeps the page still")
+      await sleep(300)
+      assert.deepEqual(
+        await page.run(
+          `[...document.querySelectorAll(".rank-row, .leaderboard *")].filter((e) => { const r = e.getBoundingClientRect(); return r.right > innerWidth - 8 || r.left < -1 }).map((e) => e.textContent)`,
+        ),
+        [],
+        "the ranking fits the sheet",
+      )
+      await page.shot("ranking")
       await page.run(
-        `[...document.querySelectorAll(".rank-row, .leaderboard *")].filter((e) => e.getBoundingClientRect().right > innerWidth - 8).map((e) => e.textContent)`,
-      ),
-      [],
-      "the ranking fits the page",
-    )
-    await page.shot("ranking")
-    await page.run(
-      "document.querySelector('.rank-list').lastElementChild.scrollIntoView({ block: 'end', behavior: 'instant' })",
-    )
-    await page.shot("ranking-self")
-    await page.run("scrollTo({ top: 0, behavior: 'instant' })")
-    await sleep(200)
+        "document.querySelector('.sheet-body .rank-list').lastElementChild.scrollIntoView({ block: 'end', behavior: 'instant' })",
+      )
+      await page.shot("ranking-self")
+      await page.click(".sheet-close")
+      await page.until(
+        `!document.querySelector(".game-page[data-sheet]") && document.querySelector(".result")`,
+        "the ranking sheet closes to the result",
+      )
+      assert.equal(await page.run("scrollY"), 0, "the result stays at the top")
+    } else {
+      await page.until("scrollY > innerHeight * 0.5", "the link opens the ranking")
+      await sleep(700)
+      assert.deepEqual(
+        await page.run(
+          `[...document.querySelectorAll(".rank-row, .leaderboard *")].filter((e) => e.getBoundingClientRect().right > innerWidth - 8).map((e) => e.textContent)`,
+        ),
+        [],
+        "the ranking fits the page",
+      )
+      await page.shot("ranking")
+      await page.run(
+        "document.querySelector('.rank-list').lastElementChild.scrollIntoView({ block: 'end', behavior: 'instant' })",
+      )
+      await page.shot("ranking-self")
+      await page.run("scrollTo({ top: 0, behavior: 'instant' })")
+      await sleep(200)
+    }
 
     await page.click(".rank-saved button")
     await page.until(input, "the name can change")

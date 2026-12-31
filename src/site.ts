@@ -19,3 +19,6 @@ if (!validAdsenseClient(ADSENSE_CLIENT)) {
 
 export const LANGS = ["ja", "en"] as const
 export type Lang = (typeof LANGS)[number]
+
+/** Matches the desktop layout media query in style.css. */
+export const DESKTOP_QUERY = "(min-width: 64rem) and (hover: hover) and (pointer: fine)"

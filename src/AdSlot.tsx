@@ -16,16 +16,29 @@ export function AdSlot({ client, slot, lang, className }: AdSlotProps) {
   const pushed = useRef(false)
 
   useEffect(() => {
-    if (!client || !slot || pushed.current) return
+    if (!client || !slot || pushed.current) return undefined
     const ins = insRef.current
-    if (!ins) return
-    pushed.current = true
-    try {
-      const view = window as AdWindow
-      ;(view.adsbygoogle = view.adsbygoogle ?? []).push({})
-    } catch {
-      pushed.current = false
+    if (!ins) return undefined
+    let observer: ResizeObserver | null = null
+    const push = () => {
+      if (pushed.current || ins.offsetWidth <= 0) return
+      pushed.current = true
+      try {
+        const view = window as AdWindow
+        ;(view.adsbygoogle = view.adsbygoogle ?? []).push({})
+      } catch {
+        pushed.current = false
+        return
+      }
+      observer?.disconnect()
+      observer = null
     }
+    push()
+    if (!pushed.current) {
+      observer = new ResizeObserver(push)
+      observer.observe(ins)
+    }
+    return () => observer?.disconnect()
   }, [client, slot])
 
   if (!client || !slot) return null

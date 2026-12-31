@@ -70,7 +70,7 @@ export function App({ first }: { first: Route }) {
           )}
         </main>
       </NavigateContext>
-      <Footer route={route} />
+      {!game && <Footer route={route} />}
     </RouterProvider>
   )
 }

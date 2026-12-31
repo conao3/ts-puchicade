@@ -14,6 +14,7 @@ import type { GameEntry } from "../games/registry.ts"
 import { NavigateContext } from "../navigate.ts"
 import { routePath } from "../routes.ts"
 import type { Lang } from "../site.ts"
+import { DESKTOP_QUERY } from "../site.ts"
 import { RESULT_GUARD_S } from "./machine.ts"
 import type { Hud } from "./machine.ts"
 import { progressOf } from "./progress.ts"
@@ -55,11 +56,13 @@ function RankForm({
   score,
   stage,
   t,
+  onOpenRanking,
 }: {
   slug: string
   score: number
   stage: number
   t: Copy
+  onOpenRanking?: () => void
 }) {
   const [name, setName] = useState(() => playerProfile().name())
   const [sending, setSending] = useState(false)
@@ -100,7 +103,15 @@ function RankForm({
           </span>
         </p>
         <div className="mt-1 flex items-center justify-center gap-4">
-          <a href="#ranking" className="rank-link">
+          <a
+            href="#ranking"
+            className="rank-link"
+            onClick={(event) => {
+              if (!onOpenRanking) return
+              event.preventDefault()
+              onOpenRanking()
+            }}
+          >
             <ArrowDown aria-hidden size={14} strokeWidth={3} />
             {t.ranking.view}
           </a>
@@ -129,6 +140,11 @@ function RankForm({
           placeholder={t.ranking.placeholder}
           value={name}
           onChange={(event) => setName(event.target.value)}
+          onBlur={() => {
+            if (!window.matchMedia(DESKTOP_QUERY).matches) {
+              window.scrollTo({ top: 0, behavior: "instant" })
+            }
+          }}
         />
         <Button type="submit" className="rank-submit" isDisabled={!ready || sending}>
           {sending ? t.ranking.submitting : t.ranking.submit}
@@ -151,6 +167,7 @@ export function ResultCard({
   leaving,
   onLeave,
   onRestart,
+  onOpenRanking,
 }: {
   game: GameEntry
   lang: Lang
@@ -158,6 +175,7 @@ export function ResultCard({
   leaving: boolean
   onLeave: (name: "retry" | "next-game", go: () => void) => Promise<void>
   onRestart: () => void
+  onOpenRanking?: () => void
 }) {
   const t = COPY[lang]
   const navigate = useContext(NavigateContext)
@@ -189,7 +207,15 @@ export function ResultCard({
         </p>
         <ProgressBar hud={hud} t={t} />
       </div>
-      {score > 0 && <RankForm slug={game.slug} score={score} stage={stage} t={t} />}
+      {score > 0 && (
+        <RankForm
+          slug={game.slug}
+          score={score}
+          stage={stage}
+          t={t}
+          onOpenRanking={onOpenRanking}
+        />
+      )}
       <Button className="replay" isDisabled={leaving} onPress={() => leave("retry", onRestart)}>
         <RotateCcw aria-hidden size={18} strokeWidth={3} />
         {t.bar.retry}
