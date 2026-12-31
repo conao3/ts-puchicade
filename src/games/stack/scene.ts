@@ -36,10 +36,15 @@ const SHADOW_GAP = 14
 
 /** Padding around the cached vessel layer so outer walls and shadow fit inside. */
 const VESSEL_PAD = 16
+/** How far the open top blends the vessel fill into the sky, in field units. */
+const OPEN_FADE = 28
+/** How far the top of the interior clip reaches above the open rim. */
+const CLIP_TOP = -240
 
 const wobbles = new WeakMap<Body, Wobble>()
 const backdropCache = cachedLayer()
-const vesselCache = cachedLayer()
+const vesselBackCache = cachedLayer()
+const vesselRimCache = cachedLayer()
 
 /** Turn a sudden change of speed into a jelly wobble. */
 function stretchOf(body: Body, dt: number): number {
@@ -97,7 +102,8 @@ function traceVessel(ctx: Ctx, points: readonly Vec[]): void {
   for (const { x, y } of points.slice(1)) ctx.lineTo(x, y)
 }
 
-function paintVessel(ctx: Ctx, world: World, theme: Theme): void {
+/** Soft drop shadow, interior fill, sheen and the glass lip behind the slimes. */
+function paintVesselBack(ctx: Ctx, world: World, theme: Theme): void {
   const { outline, floorY } = world.vessel
   // Soft drop shadow grounding the crystal vessel against the backdrop.
   ctx.save()
@@ -108,16 +114,17 @@ function paintVessel(ctx: Ctx, world: World, theme: Theme): void {
   ctx.fill()
   ctx.restore()
 
+  // The fill starts nearly clear at the open rim so it blends into the sky.
+  const fadeEnd = Math.min(1, OPEN_FADE / floorY)
   const fill = ctx.createLinearGradient(0, 0, 0, floorY)
-  fill.addColorStop(0, theme.inside)
-  fill.addColorStop(1, theme.low)
+  fill.addColorStop(0, fade(theme.inside, 0.14))
+  fill.addColorStop(fadeEnd, fade(theme.inside, 0.92))
+  fill.addColorStop(1, fade(theme.low, 0.92))
   ctx.save()
   traceVessel(ctx, outline)
   ctx.closePath()
-  ctx.globalAlpha = 0.92
   ctx.fillStyle = fill
   ctx.fill()
-  ctx.globalAlpha = 1
   ctx.clip()
 
   // Subtle crystal glass interior depth and specular vertical sheen bands.
@@ -131,13 +138,32 @@ function paintVessel(ctx: Ctx, world: World, theme: Theme): void {
   ctx.fillStyle = sheen
   ctx.fillRect(0, 0, WIDTH, floorY)
 
-  const lip = ctx.createLinearGradient(0, 0, 0, 48)
-  lip.addColorStop(0, "rgb(255 255 255 / 0.12)")
+  const lip = ctx.createLinearGradient(0, 0, 0, OPEN_FADE + 10)
+  lip.addColorStop(0, "rgb(255 255 255 / 0.16)")
   lip.addColorStop(1, "rgb(255 255 255 / 0)")
   ctx.fillStyle = lip
-  ctx.fillRect(0, 0, WIDTH, 48)
-  ctx.restore()
+  ctx.fillRect(0, 0, WIDTH, OPEN_FADE + 10)
 
+  // A subtle curved glass lip along the open rim.
+  const rim = ctx.createLinearGradient(0, 0, WIDTH, 0)
+  rim.addColorStop(0, "rgb(255 255 255 / 0)")
+  rim.addColorStop(0.14, "rgb(255 255 255 / 0.34)")
+  rim.addColorStop(0.5, "rgb(255 255 255 / 0.52)")
+  rim.addColorStop(0.86, "rgb(255 255 255 / 0.34)")
+  rim.addColorStop(1, "rgb(255 255 255 / 0)")
+  ctx.strokeStyle = rim
+  ctx.lineWidth = 2
+  ctx.lineCap = "round"
+  ctx.beginPath()
+  ctx.moveTo(0, 0.5)
+  ctx.quadraticCurveTo(WIDTH / 2, 8, WIDTH, 0.5)
+  ctx.stroke()
+  ctx.restore()
+}
+
+/** The crystal wall frame and inner glass highlight, drawn over the slimes. */
+function paintVesselRim(ctx: Ctx, world: World, theme: Theme): void {
+  const { outline } = world.vessel
   ctx.lineJoin = "round"
   ctx.lineCap = "round"
   const walls = outline.map(({ x, y }) => ({
@@ -162,18 +188,48 @@ function paintVessel(ctx: Ctx, world: World, theme: Theme): void {
   ctx.stroke()
 }
 
-function drawVessel(ctx: Ctx, world: World, theme: Theme, scale: number): void {
+function vesselSize(world: World): { width: number; height: number; shape: string } {
   const { outline, floorY } = world.vessel
-  const width = WIDTH + VESSEL_PAD * 2
-  const height = floorY + VESSEL_PAD * 2
-  const shape = outline.map(({ x, y }) => `${x},${y}`).join(";")
-  const key = `${floorY}:${shape}:${theme.inside}:${theme.low}:${theme.wall}`
-  const layer = vesselCache(key, width, height, scale, (offscreen) => {
+  return {
+    width: WIDTH + VESSEL_PAD * 2,
+    height: floorY + VESSEL_PAD * 2,
+    shape: outline.map(({ x, y }) => `${x},${y}`).join(";"),
+  }
+}
+
+function drawVesselBack(ctx: Ctx, world: World, theme: Theme, scale: number): void {
+  const { width, height, shape } = vesselSize(world)
+  const key = `back:${world.vessel.floorY}:${shape}:${theme.inside}:${theme.low}`
+  const layer = vesselBackCache(key, width, height, scale, (offscreen) => {
     offscreen.translate(VESSEL_PAD, VESSEL_PAD)
-    paintVessel(offscreen, world, theme)
+    paintVesselBack(offscreen, world, theme)
   })
   if (layer) ctx.drawImage(layer, -VESSEL_PAD, -VESSEL_PAD, width, height)
-  else paintVessel(ctx, world, theme)
+  else paintVesselBack(ctx, world, theme)
+}
+
+function drawVesselRim(ctx: Ctx, world: World, theme: Theme, scale: number): void {
+  const { width, height, shape } = vesselSize(world)
+  const key = `rim:${world.vessel.floorY}:${shape}:${theme.wall}`
+  const layer = vesselRimCache(key, width, height, scale, (offscreen) => {
+    offscreen.translate(VESSEL_PAD, VESSEL_PAD)
+    paintVesselRim(offscreen, world, theme)
+  })
+  if (layer) ctx.drawImage(layer, -VESSEL_PAD, -VESSEL_PAD, width, height)
+  else paintVesselRim(ctx, world, theme)
+}
+
+/** Clip to the vessel interior, keeping the open top so nothing shows above the rim. */
+function clipInterior(ctx: Ctx, outline: readonly Vec[]): void {
+  const [first] = outline
+  const last = outline.at(-1)
+  if (!first || !last) return
+  ctx.beginPath()
+  ctx.moveTo(first.x, CLIP_TOP)
+  for (const { x, y } of outline) ctx.lineTo(x, y)
+  ctx.lineTo(last.x, CLIP_TOP)
+  ctx.closePath()
+  ctx.clip()
 }
 
 /** Soft shadows where creatures rest on the floor of the vessel. */
@@ -305,7 +361,7 @@ function drawFeverRim(ctx: Ctx, world: World, time: number): void {
 function drawGauges(ctx: Ctx, world: World, time: number): void {
   if (world.feverLeft > 0) drawSpikeGauge(ctx, world.feverLeft, FEVER_S, time)
   if (world.comboLeft <= 0 || world.chain < 2) return
-  const color = world.chain >= 5 ? "#ff3d5e" : world.chain >= 3 ? "#ff9838" : "#fff27a"
+  const color = world.chain >= 5 ? "#ff7a1f" : world.chain >= 3 ? "#ffae2b" : "#fff27a"
   drawStreakGauge(ctx, world.comboLeft / world.comboMax, color, time)
 }
 
@@ -478,6 +534,7 @@ function drawTension(ctx: Ctx, a: Body, b: Body, time: number): void {
 function drawBodies(ctx: Ctx, world: World, fx: Fx, dt: number, over?: DrawOver): void {
   const pairs = nearMisses(world)
   const partners = new Map(pairs.flatMap(([a, b]) => [[a.id, b] as const, [b.id, a] as const]))
+  const clipBody = () => clipInterior(ctx, world.vessel.outline)
 
   for (const body of world.bodies.toSorted((a, b) => a.r - b.r)) {
     const partner = partners.get(body.id)
@@ -492,6 +549,7 @@ function drawBodies(ctx: Ctx, world: World, fx: Fx, dt: number, over?: DrawOver)
       blink: !partner && time % 3.7 < 0.13,
       stretch: stretchOf(body, dt),
       time: fx.time,
+      clip: clipBody,
     }
     const x = body.x + (body.shake > 0 ? Math.sin(body.shake * 62) * body.shake * 14 : 0)
     if (body.fuse !== null) {
@@ -528,12 +586,16 @@ export function drawStackScene(ctx: Ctx, scene: StackScene): void {
   ctx.save()
   ctx.translate(view.left, view.top)
   ctx.scale(view.scale, view.scale)
-  drawVessel(ctx, world, theme, view.scale)
+  drawVesselBack(ctx, world, theme, view.scale)
   drawFeverRim(ctx, world, fx.time)
+  ctx.save()
+  clipInterior(ctx, world.vessel.outline)
   drawContactShadows(ctx, world)
+  ctx.restore()
   drawLine(ctx, world, fx.time)
   if (!world.over) drawSupply(ctx, world, fx.time)
   drawBodies(ctx, world, fx, dt, scene.over)
+  drawVesselRim(ctx, world, theme, view.scale)
   scene.front()
   drawGauges(ctx, world, fx.time)
   drawFx(ctx, fx)

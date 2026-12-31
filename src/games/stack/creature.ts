@@ -18,6 +18,8 @@ export type Look = {
   stretch?: number
   blink?: boolean
   time?: number
+  /** Clips only the body, in field coordinates, keeping halos and sweat unclipped. */
+  clip?: () => void
 }
 
 export const STAGE_COLORS = [
@@ -33,7 +35,7 @@ const DEEP = ["#d42f63", "#e06a12", "#eab20c", "#2fa843", "#1c7fd6", "#6f35d6", 
 
 const SPRITES = [stage1, stage2, stage3, stage4, stage5, stage6, stage7].map(loadSprite)
 /** Half the width of a picture against the radius of the body in it. */
-const SPRITE_REACH = 128 / 78
+const SPRITE_REACH = 128 / 81
 
 type Ctx = CanvasRenderingContext2D
 
@@ -320,13 +322,6 @@ function drawPanic(ctx: Ctx, r: number, time: number): void {
   }
 }
 
-function drawSprite(ctx: Ctx, sprite: HTMLImageElement, r: number, look: Look): void {
-  const span = 2 * r * SPRITE_REACH
-  if (look.mood === "eager") drawHalo(ctx, r)
-  ctx.drawImage(sprite, -span / 2, -span / 2, span, span)
-  if (look.mood === "panic") drawPanic(ctx, r, look.time ?? 0)
-}
-
 /** Draw a stage by size, color, outline and pattern, without a number. */
 export function drawCreature(
   ctx: Ctx,
@@ -337,44 +332,52 @@ export function drawCreature(
   look: Look = {},
 ): void {
   const stretch = look.stretch ?? 0
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.scale(1 - stretch, 1 + stretch)
-  const sprite = SPRITES[stage - 1]?.()
-  if (sprite) {
-    drawSprite(ctx, sprite, r, look)
+  const inBody = (paint: () => void, clip?: () => void): void => {
+    ctx.save()
+    if (clip) clip()
+    ctx.translate(x, y)
+    ctx.scale(1 - stretch, 1 + stretch)
+    paint()
     ctx.restore()
-    return
   }
-  ctx.scale(r, r)
-  ctx.lineJoin = "round"
-  ctx.lineCap = "round"
-  ctx.strokeStyle = INK
-  ctx.lineWidth = Math.max(0.05, 1.6 / r)
-  drawCrest(ctx, stage)
-  ctx.save()
-  ctx.beginPath()
-  ctx.arc(0, 0, 0.97, 0, Math.PI * 2)
-  const fill = ctx.createRadialGradient(-0.3, -0.4, 0.1, 0, 0, 1.1)
-  fill.addColorStop(0, STAGE_COLORS[stage - 1]!)
-  fill.addColorStop(0.62, STAGE_COLORS[stage - 1]!)
-  fill.addColorStop(1, DEEP[stage - 1]!)
-  ctx.fillStyle = fill
-  ctx.fill()
-  ctx.clip()
-  drawPattern(ctx, stage, look.time ?? 0)
-  ctx.restore()
-  ctx.strokeStyle = INK
-  ctx.lineWidth = Math.max(0.06, 2 / r)
-  ctx.beginPath()
-  ctx.arc(0, 0, 0.97 - ctx.lineWidth / 2, 0, Math.PI * 2)
-  ctx.stroke()
-  ctx.beginPath()
-  ctx.ellipse(-0.44, -0.58, 0.22, 0.11, -0.7, 0, Math.PI * 2)
-  ctx.fillStyle = "rgb(255 255 255 / 0.75)"
-  ctx.fill()
-  drawFace(ctx, stage, look)
-  ctx.restore()
+  if (look.mood === "eager") inBody(() => drawHalo(ctx, r))
+  inBody(() => {
+    const sprite = SPRITES[stage - 1]?.()
+    if (sprite) {
+      const span = 2 * r * SPRITE_REACH
+      ctx.drawImage(sprite, -span / 2, -span / 2, span, span)
+      return
+    }
+    ctx.scale(r, r)
+    ctx.lineJoin = "round"
+    ctx.lineCap = "round"
+    ctx.strokeStyle = INK
+    ctx.lineWidth = Math.max(0.05, 1.6 / r)
+    drawCrest(ctx, stage)
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(0, 0, 0.97, 0, Math.PI * 2)
+    const fill = ctx.createRadialGradient(-0.3, -0.4, 0.1, 0, 0, 1.1)
+    fill.addColorStop(0, STAGE_COLORS[stage - 1]!)
+    fill.addColorStop(0.62, STAGE_COLORS[stage - 1]!)
+    fill.addColorStop(1, DEEP[stage - 1]!)
+    ctx.fillStyle = fill
+    ctx.fill()
+    ctx.clip()
+    drawPattern(ctx, stage, look.time ?? 0)
+    ctx.restore()
+    ctx.strokeStyle = INK
+    ctx.lineWidth = Math.max(0.06, 2 / r)
+    ctx.beginPath()
+    ctx.arc(0, 0, 0.97 - ctx.lineWidth / 2, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.ellipse(-0.44, -0.58, 0.22, 0.11, -0.7, 0, Math.PI * 2)
+    ctx.fillStyle = "rgb(255 255 255 / 0.75)"
+    ctx.fill()
+    drawFace(ctx, stage, look)
+  }, look.clip)
+  if (look.mood === "panic") inBody(() => drawPanic(ctx, r, look.time ?? 0))
 }
 
 export const drawStageIcon = (ctx: Ctx, stage: number, x: number, y: number, r: number): void =>

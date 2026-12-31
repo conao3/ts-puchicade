@@ -79,13 +79,13 @@ export function drawGauge(ctx: Ctx, box: Box, ratio: number, color: string, time
 /** Time left of a power spike, along the top of the field. */
 export function drawSpikeGauge(ctx: Ctx, left: number, total: number, time: number): void {
   const blink = left <= URGENT_S && Math.sin(time * 18) > 0
-  const box = { x: 10, y: 1, width: WIDTH - 20, height: 9 }
+  const box = { x: 10, y: -26, width: WIDTH - 20, height: 7.5 }
   drawGauge(ctx, box, left / total, blink ? "#ff3d5e" : GOLD, time)
 }
 
 /** Time left to go on with a streak or a chain, under the gauge of the power spike. */
 export function drawStreakGauge(ctx: Ctx, ratio: number, color: string, time?: number): void {
-  drawGauge(ctx, { x: 60, y: 12, width: WIDTH - 120, height: 7 }, ratio, color, time)
+  drawGauge(ctx, { x: 84, y: -14, width: WIDTH - 168, height: 6.5 }, ratio, color, time)
 }
 
 /** A star with 4 sharp points and a white glint inside. */

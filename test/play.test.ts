@@ -5,7 +5,14 @@ import * as corkPull from "../src/games/cork-pull/play.ts"
 import { PLUG_KEY_ID, createPlug } from "../src/games/cork-pull/rules.ts"
 import * as iceFishing from "../src/games/ice-fishing/play.ts"
 import { seededRng } from "../src/games/shared/random.ts"
-import { fitView, floorFor, toField, toScreen } from "../src/games/shared/view.ts"
+import {
+  FIELD_TOP,
+  STRIP_PX,
+  fitView,
+  floorFor,
+  toField,
+  toScreen,
+} from "../src/games/shared/view.ts"
 import { findGame } from "../src/games/registry.ts"
 import * as splitBlade from "../src/games/split-blade/play.ts"
 import { BLADE_KEY_ID, createBlade } from "../src/games/split-blade/rules.ts"
@@ -148,6 +155,10 @@ describe("canvas", () => {
     expect(toScreen(view, { x: -8, y: 0 }).x).toBeGreaterThanOrEqual(-0.001)
     expect(toScreen(view, { x: 368, y: 0 }).x).toBeLessThanOrEqual(width + 0.001)
     expect(toScreen(view, { x: 0, y: 0 }).y).toBeGreaterThanOrEqual(33.9)
+    expect(toScreen(view, { x: 0, y: -FIELD_TOP }).y).toBeGreaterThanOrEqual(STRIP_PX - 0.001)
+    expect(toScreen(view, { x: 0, y: 0 }).y).toBeGreaterThan(
+      toScreen(view, { x: 0, y: -FIELD_TOP }).y,
+    )
     expect(toScreen(view, { x: 0, y: floorY }).y).toBeLessThan(height)
     const { x, y } = toField(view, toScreen(view, { x: 123, y: 45 }))
     expect([x, y]).toEqual([expect.closeTo(123), expect.closeTo(45)])

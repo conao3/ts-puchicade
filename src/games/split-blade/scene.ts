@@ -180,62 +180,108 @@ function drawAim(ctx: Ctx, world: World, aim: Aim, minDrag: number, time: number
   drawEdge(ctx, target, { x: dx / length, y: dy / length }, time)
 }
 
-/** A round badge with the mark of a cut. */
-function drawBadge(ctx: Ctx, x: number, y: number, ready: boolean, free: boolean): void {
-  const face = ctx.createLinearGradient(0, y - 10, 0, y + 10)
+/** A crisp crescent slash blade silhouette around the origin. */
+function traceBladeShape(ctx: Ctx, r: number): void {
+  ctx.beginPath()
+  ctx.moveTo(-r * 0.88, r * 0.58)
+  ctx.bezierCurveTo(-r * 0.2, r * 0.84, r * 0.82, r * 0.38, r * 0.72, -r * 0.62)
+  ctx.bezierCurveTo(r * 0.28, -r * 0.12, -r * 0.18, r * 0.16, -r * 0.88, r * 0.58)
+  ctx.closePath()
+}
+
+/** One crescent blade of stock, with a gold recharge fill while it returns. */
+function drawBladeIcon(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  ready: boolean,
+  free: boolean,
+  time: number,
+  progress: number | null,
+): void {
+  ctx.save()
+  ctx.translate(x, y)
+  if (free) {
+    const pulse = 0.5 + Math.sin(time * 8) * 0.5
+    additive(ctx, () => drawGlow(ctx, { x: 0, y: 0 }, 17 + pulse * 3, GOLD, 0.62 + pulse * 0.22))
+  }
+  traceBladeShape(ctx, 10)
   if (ready) {
-    face.addColorStop(0, "#fffdf4")
-    face.addColorStop(0.5, free ? "#ffe46b" : "#fff0cf")
-    face.addColorStop(1, free ? "#ffac1f" : "#f3c98c")
-  } else {
-    face.addColorStop(0, "rgb(22 13 48 / 0.85)")
-    face.addColorStop(1, "rgb(64 50 112 / 0.75)")
-  }
-  if (free) additive(ctx, () => drawGlow(ctx, { x, y }, 19, GOLD, 0.7))
-  ctx.beginPath()
-  ctx.arc(x, y, 10, 0, Math.PI * 2)
-  ctx.fillStyle = face
-  ctx.fill()
-  ctx.strokeStyle = PLUM
-  ctx.lineWidth = 2.4
-  ctx.stroke()
-  if (!ready) return
-  ctx.beginPath()
-  ctx.ellipse(x, y - 5, 6, 2.6, 0, 0, Math.PI * 2)
-  ctx.fillStyle = "rgb(255 255 255 / 0.8)"
-  ctx.fill()
-  const points = between({ x: x - 7, y: y + 7 }, { x: x + 7, y: y - 7 })
-  additive(ctx, () => drawGlow(ctx, { x, y }, 8, "#ff7a3d", 0.35))
-  for (const [style, width] of [
-    ["#e02f4e", 4.4],
-    ["#ffd3c2", 1.4],
-  ] as const) {
-    traceRibbon(ctx, points, bladeWidth(width))
-    ctx.fillStyle = style
+    const steel = ctx.createLinearGradient(-8, 8, 8, -8)
+    steel.addColorStop(0, "#7ee6ff")
+    steel.addColorStop(0.4, "#d9faff")
+    steel.addColorStop(0.66, "#ffffff")
+    steel.addColorStop(1, "#4fc4ef")
+    ctx.fillStyle = steel
     ctx.fill()
+    if (free) {
+      additive(ctx, () => {
+        const gold = ctx.createLinearGradient(-7, 7, 7, -7)
+        gold.addColorStop(0, "rgb(255 214 90 / 0)")
+        gold.addColorStop(0.55, "rgb(255 226 120 / 0.55)")
+        gold.addColorStop(1, "rgb(255 246 190 / 0)")
+        ctx.fillStyle = gold
+        traceBladeShape(ctx, 10)
+        ctx.fill()
+      })
+    }
+    ctx.strokeStyle = PLUM
+    ctx.lineWidth = 2.2
+    ctx.lineJoin = "round"
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(-4.4, 2.6)
+    ctx.quadraticCurveTo(2.8, 2.2, 5.2, -4.4)
+    ctx.strokeStyle = "rgb(255 255 255 / 0.9)"
+    ctx.lineWidth = 1.1
+    ctx.lineCap = "round"
+    ctx.stroke()
+  } else {
+    ctx.fillStyle = "rgb(36 19 56 / 0.45)"
+    ctx.fill()
+    ctx.strokeStyle = progress === null ? fade(PLUM, 0.85) : PLUM
+    ctx.lineWidth = 2
+    ctx.lineJoin = "round"
+    ctx.stroke()
+    if (progress === null) {
+      ctx.restore()
+      return
+    }
+    const clamped = Math.max(0, Math.min(1, progress))
+    if (clamped > 0) {
+      ctx.save()
+      traceBladeShape(ctx, 10)
+      ctx.clip()
+      const fill = ctx.createLinearGradient(0, 8, 0, -8)
+      fill.addColorStop(0, "#ffb52b")
+      fill.addColorStop(0.55, "#ffd83d")
+      fill.addColorStop(1, "#fff27a")
+      ctx.fillStyle = fill
+      const height = 20 * clamped
+      ctx.fillRect(-12, 8 - height, 24, height)
+      ctx.restore()
+      const pulse = 0.7 + Math.sin(time * 10) * 0.3
+      additive(ctx, () =>
+        drawGlow(ctx, { x: -1, y: 7 - 16 * clamped }, 7, "#fff3b8", pulse * clamped),
+      )
+    }
+    traceBladeShape(ctx, 10)
+    ctx.strokeStyle = fade(GOLD, 0.4 + 0.55 * clamped)
+    ctx.lineWidth = 1.8
+    ctx.lineJoin = "round"
+    ctx.stroke()
   }
+  ctx.restore()
 }
 
 function drawBlades(ctx: Ctx, world: World, time: number): void {
   const free = world.feverLeft > 0
   for (let index = 0; index < MAX_BLADES; index += 1) {
-    const at = { x: 24 + index * 25, y: 42 }
+    const at = { x: 18 + index * 22, y: -11 }
     const ready = free || index < world.blades
-    drawBadge(ctx, at.x, at.y, ready, free)
-    if (ready || index !== world.blades) continue
-    const progress = Math.min(1, world.bladeRegen / BLADE_REGEN_S)
-    const end = -Math.PI / 2 + progress * Math.PI * 2
-    ctx.save()
-    ctx.lineCap = "round"
-    ctx.strokeStyle = GOLD
-    ctx.lineWidth = 2.6
-    ctx.beginPath()
-    ctx.arc(at.x, at.y, 7, -Math.PI / 2, end)
-    ctx.stroke()
-    ctx.restore()
-    const head = { x: at.x + Math.cos(end) * 7, y: at.y + Math.sin(end) * 7 }
-    const pulse = 0.8 + Math.sin(time * 10) * 0.2
-    additive(ctx, () => drawGlow(ctx, head, 7, "#fff3b8", pulse))
+    const progress =
+      !ready && index === world.blades ? Math.min(1, world.bladeRegen / BLADE_REGEN_S) : null
+    drawBladeIcon(ctx, at.x, at.y, ready, free, time, progress)
   }
 }
 

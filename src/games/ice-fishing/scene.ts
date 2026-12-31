@@ -459,9 +459,9 @@ function drawGauges(ctx: Ctx, game: Fishing, time: number): void {
   ctx.strokeStyle = INK
   ctx.lineWidth = 4
   const text = `x${streakRate(game.streak)}`
-  ctx.strokeText(text, WIDTH - 52, 18)
+  ctx.strokeText(text, WIDTH - 78, -10.5)
   ctx.fillStyle = "#fff27a"
-  ctx.fillText(text, WIDTH - 52, 18)
+  ctx.fillText(text, WIDTH - 78, -10.5)
 }
 
 function paintSky(ctx: Ctx, span: Span, top: number, picture: HTMLImageElement | null): void {

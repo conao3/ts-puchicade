@@ -3,6 +3,8 @@ export type Size = { width: number; height: number }
 
 /** Height of the growth strip at the top of the canvas, in CSS px. */
 export const STRIP_PX = 34
+/** Sky clearance above the field origin, for gauges and blade icons. */
+export const FIELD_TOP = 28
 /** Every game draws in a field this wide. The view adds a small margin. */
 export const WIDTH = 360
 const FIELD_WIDTH = WIDTH + 16
@@ -19,12 +21,15 @@ export type View = Size & {
 
 /** Taller screens get a deeper field. */
 export function floorFor({ width, height }: Size): number {
-  const floor = (height - STRIP_PX) / (width / FIELD_WIDTH) - FIELD_FOOT
+  const floor = (height - STRIP_PX) / (width / FIELD_WIDTH) - FIELD_FOOT - FIELD_TOP
   return Math.round(Math.max(FLOOR_MIN, Math.min(FLOOR_MAX, floor)))
 }
 
 export function fitView({ width, height }: Size, floorY: number): View {
-  const scale = Math.min(width / FIELD_WIDTH, (height - STRIP_PX) / (floorY + FIELD_FOOT))
+  const scale = Math.min(
+    width / FIELD_WIDTH,
+    (height - STRIP_PX) / (floorY + FIELD_FOOT + FIELD_TOP),
+  )
   return {
     width,
     height,
