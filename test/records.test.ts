@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
-import { PACE_LIMIT, closePace, ghostDeltaAt, ghostScoreAt, notePace } from "../src/cabinet/pace.ts"
 import { progressOf } from "../src/cabinet/progress.ts"
 import {
   PROFILE_KEY,
@@ -10,7 +9,6 @@ import {
   recordKey,
 } from "../src/cabinet/records.ts"
 import type { RecordStorage } from "../src/cabinet/records.ts"
-import { formatDelta } from "../src/copy.ts"
 import { GAMES } from "../src/games/registry.ts"
 
 const NOW = () => 1_800_000_000_000
@@ -114,64 +112,6 @@ describe("records", () => {
   })
 })
 
-const KEY = "games.cork-pull.v1"
-
-const paceOf = (storage: ReturnType<typeof memory>) => {
-  const stored: { bestPace?: number[] } = JSON.parse(storage.data.get(KEY) ?? "{}")
-  return stored.bestPace
-}
-
-describe("pace of the best run", () => {
-  it("saves the pace of a run that reaches the best score", () => {
-    const storage = memory()
-    const record = openRecord("cork-pull", storage, NOW)
-    record.add({ ...RESULT, pace: [100, 500] })
-    expect(paceOf(storage)).toEqual([100, 500])
-    record.add({ ...RESULT, score: 400, pace: [300, 400] })
-    expect(paceOf(storage)).toEqual([100, 500])
-    record.add({ ...RESULT, pace: [200, 500] })
-    expect(paceOf(storage)).toEqual([200, 500])
-    expect(openRecord("cork-pull", storage).current().bestPace).toEqual([200, 500])
-  })
-
-  it("leaves the key out without a pace, and keeps the pace that is there", () => {
-    const storage = memory()
-    const record = openRecord("cork-pull", storage, NOW)
-    record.add({ ...RESULT, pace: [] })
-    expect(storage.data.get("games.cork-pull.v1")).not.toContain("bestPace")
-    record.add({ ...RESULT, pace: [500] })
-    record.add({ ...RESULT, score: 100 })
-    expect(paceOf(storage)).toEqual([500])
-  })
-
-  it("notes a score every 2 seconds, up to 120 seconds", () => {
-    const pace: number[] = []
-    notePace(pace, 1.9, 10)
-    expect(pace).toEqual([])
-    notePace(pace, 2, 20)
-    notePace(pace, 3, 30)
-    notePace(pace, 4.1, 40)
-    expect(pace).toEqual([20, 40])
-    expect(closePace(pace, 45)).toEqual([20, 40, 45])
-    notePace(pace, 500, 50)
-    expect(pace).toHaveLength(PACE_LIMIT)
-    expect(closePace(pace, 60)).toHaveLength(PACE_LIMIT)
-  })
-
-  it("moves the ghost evenly between two notes, and keeps its last score", () => {
-    const pace = [100, 300]
-    expect([0, 1, 2, 3, 4, 90].map((at) => ghostScoreAt(pace, at))).toEqual([
-      0, 50, 100, 200, 300, 300,
-    ])
-    expect(ghostScoreAt([], 1)).toBeNull()
-    const full = Array.from({ length: PACE_LIMIT }, (_, index) => index)
-    expect(ghostScoreAt(full, 120)).toBe(PACE_LIMIT - 1)
-    expect(ghostScoreAt(full, 121)).toBeNull()
-    expect(ghostDeltaAt(pace, 3, 170)).toBe(-30)
-    expect(ghostDeltaAt(pace, 3.4, 230)).toBe(30)
-  })
-})
-
 describe("progress of the result", () => {
   const run = { stage: 4, maxStage: 7 }
 
@@ -205,17 +145,6 @@ describe("progress of the result", () => {
       stage: 4,
       maxStage: 7,
     })
-  })
-
-  it("keeps the gap to the ghost short", () => {
-    expect([0, 120, -40, 9999, 12_345, -1_234_567].map(formatDelta)).toEqual([
-      "+0",
-      "+120",
-      "-40",
-      "+9,999",
-      "+12.3K",
-      "-1.2M",
-    ])
   })
 })
 

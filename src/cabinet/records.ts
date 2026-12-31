@@ -8,29 +8,22 @@ const Schema = z.looseObject({
   bestStage: count,
   plays: count,
   updatedAt: z.number().nonnegative(),
-  /** Scores of the best run in steps of PACE_STEP_S. */
-  bestPace: z.array(count).optional(),
 })
 export type GameRecord = z.infer<typeof Schema>
 export type RecordStorage = Pick<Storage, "getItem" | "setItem">
 
-export type Result = { score: number; stage: number; plays: number; pace?: number[] }
+export type Result = { score: number; stage: number; plays: number }
 
 export const recordKey = (slug: string): string => `games.${slug}.v1`
 
 const EMPTY: GameRecord = { bestScore: 0, bestStage: 0, plays: 0, updatedAt: 0 }
 
-const merge = (
-  record: GameRecord,
-  { score, stage, plays, pace }: Result,
-  now: number,
-): GameRecord => ({
+const merge = (record: GameRecord, { score, stage, plays }: Result, now: number): GameRecord => ({
   ...record,
   bestScore: Math.max(record.bestScore, score),
   bestStage: Math.max(record.bestStage, stage),
   plays: record.plays + plays,
   updatedAt: now,
-  ...(pace && pace.length > 0 && score >= record.bestScore ? { bestPace: pace } : {}),
 })
 
 /**

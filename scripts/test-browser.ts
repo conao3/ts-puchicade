@@ -552,7 +552,7 @@ async function checkRecovery(size: Size): Promise<string> {
 /** The point halfway between the top of the canvas and the result. */
 const ABOVE_RESULT = `(() => { const stage = document.querySelector(".stage").getBoundingClientRect(); const card = document.querySelector(".result").getBoundingClientRect(); return { x: stage.x + stage.width / 2, y: (stage.y + card.y) / 2 } })()`
 
-/** A run that nobody plays overflows, and a tap beside the result starts the next one. */
+/** A run that nobody plays overflows, and only the buttons leave the result. */
 async function checkEnd(size: Size): Promise<string> {
   const page = await openPage(size, FAST_CLOCK, SHORT_SEED)
   try {
@@ -561,13 +561,15 @@ async function checkEnd(size: Size): Promise<string> {
     await page.shot("split-blade-result")
     await sleep(800)
     await page.click(".result .progress")
+    await page.tap(await page.run(ABOVE_RESULT))
+    for (const key of ["r", "Enter", " "]) await (await page.key(key))()
     await sleep(100)
     assert.ok(
       await page.run(`document.querySelector(".result") !== null`),
-      "a tap on the result stays",
+      "taps outside and keys keep the result open",
     )
-    await page.tap(await page.run(ABOVE_RESULT))
-    await page.until(`!document.querySelector(".result")`, "a tap restarts")
+    await page.click(".replay")
+    await page.until(`!document.querySelector(".result")`, "the replay button restarts")
     assert.deepEqual(page.problems, [])
   } finally {
     await page.close()
@@ -578,8 +580,8 @@ async function checkEnd(size: Size): Promise<string> {
 /** The result waits for the ad, and a second press does nothing. */
 async function watchAd(page: Page, name: string) {
   await page.until("window.endAd", "the ad starts")
-  const disabled = `[...document.querySelectorAll(".replay, .next-game")].map((e) => e.disabled)`
-  assert.deepEqual(await page.run(disabled), [true, true])
+  const disabled = `[...document.querySelectorAll(".cabinet .again, .replay, .next-game")].map((e) => e.disabled)`
+  assert.deepEqual(await page.run(disabled), [true, true, true])
   assert.deepEqual(await page.run("window.breaks"), [name])
   await page.run("window.endAd()")
 }

@@ -272,7 +272,7 @@ describe("machine", () => {
     ])
   })
 
-  it("saves a run once at its end, and restarts on a tap after a pause", () => {
+  it("saves a run once at its end and ignores canvas taps and keys until restarted", () => {
     const { machine, calls, end } = fakeGame()
     machine.pointerDown(1, at, false)
     machine.pointerUp(1, at)
@@ -280,10 +280,13 @@ describe("machine", () => {
     machine.frame(ctx, FRAME, false)
     expect(record()).toMatchObject({ bestScore: 10, plays: 1 })
     expect(machine.hud.state).toMatchObject({ over: true, record: 10 })
-    machine.pointerDown(2, at, false)
-    expect(calls).not.toContain("open")
     for (let count = 0; count < 40; count += 1) machine.frame(ctx, FRAME, false)
-    machine.pointerDown(3, at, false)
+    machine.pointerDown(2, at, false)
+    expect(machine.key("enter", true)).toBe(false)
+    expect(machine.key(" ", true)).toBe(false)
+    expect(machine.key("a", true)).toBe(false)
+    expect(calls).not.toContain("open")
+    machine.restart()
     expect(calls).toContain("open")
     expect(machine.hud.state).toMatchObject({ over: false, score: 0, record: 10 })
     expect(record()).toMatchObject({ plays: 1 })
@@ -318,9 +321,6 @@ describe("machine", () => {
     expect(record()).toMatchObject({ bestScore: 20, plays: 1 })
   })
 
-  const frames = (machine: ReturnType<typeof fakeGame>["machine"], seconds: number) => {
-    for (let count = 0; count < seconds / FRAME; count += 1) machine.frame(ctx, FRAME, false)
-  }
   const tap = (machine: ReturnType<typeof fakeGame>["machine"]) => {
     machine.pointerDown(1, at, false)
     machine.pointerUp(1, at)
@@ -335,64 +335,5 @@ describe("machine", () => {
     expect(machine.hud.state).toMatchObject({ score: 10, record: 10, prevRecord: 0 })
     machine.restart()
     expect(machine.hud.state).toMatchObject({ score: 0, record: 10, prevRecord: 10 })
-  })
-
-  it("races the pace of the best run from the first press to the end", () => {
-    const { machine, end } = fakeGame()
-    tap(machine)
-    frames(machine, 2.1)
-    tap(machine)
-    expect(machine.hud.state.ghostDelta).toBeNull()
-    end()
-    machine.frame(ctx, FRAME, false)
-    expect(record()).toMatchObject({ bestScore: 20, bestPace: [10, 20] })
-
-    const next = fakeGame()
-    frames(next.machine, 1)
-    expect(next.machine.hud.state.ghostDelta).toBeNull()
-    tap(next.machine)
-    frames(next.machine, 1.1)
-    expect(next.machine.hud.state).toMatchObject({ score: 10, ghostDelta: 5 })
-    frames(next.machine, 3)
-    expect(next.machine.hud.state.ghostDelta).toBe(-10)
-    next.end()
-    next.machine.frame(ctx, FRAME, false)
-    expect(next.machine.hud.state.ghostDelta).toBeNull()
-  })
-
-  it("restarts from the result with Enter at once, and with Space after a pause", () => {
-    const { machine, calls, end } = fakeGame()
-    const over = () => {
-      tap(machine)
-      end()
-      machine.frame(ctx, FRAME, false)
-      calls.length = 0
-    }
-    expect(machine.key("enter", true)).toBe(false)
-    over()
-    expect(machine.key("enter", true, true)).toBe(true)
-    expect(calls).not.toContain("open")
-    machine.key("enter", true)
-    expect(calls).toContain("open")
-    over()
-    expect(machine.key(" ", true)).toBe(true)
-    expect(calls).not.toContain("open")
-    frames(machine, 0.4)
-    machine.key(" ", true, true)
-    expect(calls).not.toContain("open")
-    machine.key(" ", true)
-    expect(calls).toContain("open")
-  })
-
-  it("does not retry from the result before it can be read", () => {
-    const { machine, calls, end } = fakeGame()
-    tap(machine)
-    end()
-    machine.frame(ctx, FRAME, false)
-    machine.retry()
-    expect(calls).not.toContain("open")
-    frames(machine, 0.4)
-    machine.retry()
-    expect(calls).toContain("open")
   })
 })

@@ -10,8 +10,6 @@ import type { Machine } from "./machine.ts"
 import type { PlayModule } from "./play.ts"
 
 const MAX_PIXEL_RATIO = 2
-/** The game waits while less than this part of the canvas is on the screen. */
-const VISIBLE_RATIO = 0.5
 
 function pointOf(event: PointerEvent<HTMLElement>) {
   const { left, top } = event.currentTarget.getBoundingClientRect()
@@ -45,20 +43,18 @@ const isControl = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || target.closest("a, button, input, textarea, select") !== null)
 
-function listenToKeys(machine: Machine, isVisible: () => boolean): () => void {
+function listenToKeys(machine: Machine): () => void {
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.ctrlKey || event.metaKey || event.altKey || !isVisible()) return
-    unlockSound()
-    // A name in the result may contain any key of the game.
-    if (isControl(event.target)) return
-    const key = event.key.toLowerCase()
-    if (key === "r") {
-      if (!event.repeat) machine.restart()
-      return
+    if (event.ctrlKey || event.metaKey || event.altKey || isControl(event.target)) return
+    if (machine.key(event.key.toLowerCase(), true)) {
+      unlockSound()
+      event.preventDefault()
     }
-    if (machine.key(key, true, event.repeat)) event.preventDefault()
   }
-  const onKeyUp = (event: KeyboardEvent) => machine.key(event.key.toLowerCase(), false)
+  const onKeyUp = (event: KeyboardEvent) => {
+    if (isControl(event.target)) return
+    machine.key(event.key.toLowerCase(), false)
+  }
   window.addEventListener("keydown", onKeyDown)
   window.addEventListener("keyup", onKeyUp)
   return () => {
@@ -73,7 +69,6 @@ function runOn(canvas: HTMLCanvasElement, machine: Machine): () => void {
   let ratio = 1
   let handle = 0
   let last = performance.now()
-  let visible = true
 
   const draw = (seconds: number) => {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
@@ -91,42 +86,22 @@ function runOn(canvas: HTMLCanvasElement, machine: Machine): () => void {
     handle = requestAnimationFrame(loop)
     const elapsed = (now - last) / 1000
     last = now
-    if (visible && !document.hidden) draw(elapsed)
-  }
-  const pause = () => {
-    machine.cancel()
-    machine.commit()
-  }
-  const onVisibility = () => {
-    last = performance.now()
-    pause()
+    draw(elapsed)
   }
 
   const sizes = new ResizeObserver(resize)
   sizes.observe(canvas)
-  const views = new IntersectionObserver(
-    (entries) => {
-      const next = (entries.at(-1)?.intersectionRatio ?? 1) >= VISIBLE_RATIO
-      if (visible && !next) pause()
-      visible = next
-    },
-    { threshold: [VISIBLE_RATIO] },
-  )
-  views.observe(canvas)
   resize()
-  const stopKeys = listenToKeys(machine, () => visible)
+  const stopKeys = listenToKeys(machine)
   window.addEventListener("blur", machine.cancel)
-  window.addEventListener("pagehide", machine.commit)
-  document.addEventListener("visibilitychange", onVisibility)
+  document.addEventListener("visibilitychange", machine.cancel)
   handle = requestAnimationFrame(loop)
   return () => {
     cancelAnimationFrame(handle)
     sizes.disconnect()
-    views.disconnect()
     stopKeys()
     window.removeEventListener("blur", machine.cancel)
-    window.removeEventListener("pagehide", machine.commit)
-    document.removeEventListener("visibilitychange", onVisibility)
+    document.removeEventListener("visibilitychange", machine.cancel)
   }
 }
 

@@ -2,7 +2,6 @@ import { ArrowDown, ChevronRight, Pencil, RotateCcw } from "lucide-react"
 import { useContext, useEffect, useId, useRef, useState } from "react"
 import type { FormEvent } from "react"
 import { Button } from "react-aria-components"
-import { showTransitionAd } from "../ads/adBreak.ts"
 import { playerProfile, submitScore } from "../api/client.ts"
 import type { SubmitError } from "../api/client.ts"
 import { PLAYER_NAME_MAX, isPlayerName, normalizePlayerName } from "../api/schema.ts"
@@ -12,7 +11,6 @@ import type { Copy } from "../copy.ts"
 import { thumbnailOf } from "../games/modules.ts"
 import { GAMES } from "../games/registry.ts"
 import type { GameEntry } from "../games/registry.ts"
-import { holdSound } from "../games/shared/sound.ts"
 import { NavigateContext } from "../navigate.ts"
 import { routePath } from "../routes.ts"
 import type { Lang } from "../site.ts"
@@ -150,20 +148,19 @@ export function ResultCard({
   game,
   lang,
   hud,
-  isOver,
+  leaving,
+  onLeave,
   onRestart,
 }: {
   game: GameEntry
   lang: Lang
   hud: Hud
-  /** Whether the result is still there after an ad. */
-  isOver: () => boolean
+  leaving: boolean
+  onLeave: (name: "retry" | "next-game", go: () => void) => Promise<void>
   onRestart: () => void
 }) {
   const t = COPY[lang]
   const navigate = useContext(NavigateContext)
-  const [leaving, setLeaving] = useState(false)
-  const card = useRef<HTMLDivElement>(null)
   const shownAt = useRef(Infinity)
   useEffect(() => {
     shownAt.current = performance.now()
@@ -172,22 +169,14 @@ export function ResultCard({
   const { score, stage, record, prevRecord } = hud
   const next = GAMES[(GAMES.indexOf(game) + 1) % GAMES.length]!
 
-  const leave = async (name: "retry" | "next-game", go: () => void) => {
+  const leave = (name: "retry" | "next-game", go: () => void) => {
     // The last tap of the run may land on a button that has just appeared.
     if (leaving || performance.now() - shownAt.current < RESULT_GUARD_S * 1000) return
-    setLeaving(true)
-    await showTransitionAd({
-      name,
-      onBeforeAd: () => holdSound(true),
-      onAfterAd: () => holdSound(false),
-    })
-    // The player may have left by a key, a tap or a link in the meantime.
-    if (!card.current?.isConnected || !isOver()) return
-    go()
+    void onLeave(name, go)
   }
 
   return (
-    <div ref={card} className="result" role="group" aria-label={t.result.label} aria-busy={leaving}>
+    <div className="result" role="group" aria-label={t.result.label} aria-busy={leaving}>
       <div role="status" className="flex flex-col items-center">
         <p className="text-2xl leading-8 font-black text-alarm">
           {game.seconds === null ? t.result.overflow : t.result.time}
@@ -201,11 +190,7 @@ export function ResultCard({
         <ProgressBar hud={hud} t={t} />
       </div>
       {score > 0 && <RankForm slug={game.slug} score={score} stage={stage} t={t} />}
-      <Button
-        className="replay"
-        isDisabled={leaving}
-        onPress={() => void leave("retry", onRestart)}
-      >
+      <Button className="replay" isDisabled={leaving} onPress={() => leave("retry", onRestart)}>
         <RotateCcw aria-hidden size={18} strokeWidth={3} />
         {t.bar.retry}
       </Button>
@@ -213,7 +198,7 @@ export function ResultCard({
         className="next-game"
         isDisabled={leaving}
         onPress={() =>
-          void leave("next-game", () => navigate(PAGE_BASE + routePath({ lang, slug: next.slug })))
+          leave("next-game", () => navigate(PAGE_BASE + routePath({ lang, slug: next.slug })))
         }
       >
         <img src={thumbnailOf(next.slug)} alt="" width={64} height={40} />

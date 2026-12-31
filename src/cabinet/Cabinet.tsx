@@ -1,13 +1,14 @@
 import { useSelector } from "@tanstack/react-store"
 import { ArrowDown, ArrowLeft, RotateCcw, Volume2, VolumeX } from "lucide-react"
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Button, Link } from "react-aria-components"
-import { COPY, formatDelta, formatScore } from "../copy.ts"
+import { showTransitionAd } from "../ads/adBreak.ts"
+import { COPY, formatScore } from "../copy.ts"
 import type { Copy } from "../copy.ts"
 import { thumbnailOf } from "../games/modules.ts"
 import { GAMES } from "../games/registry.ts"
 import type { GameEntry } from "../games/registry.ts"
-import { loadMuted, mutedStore, setMuted } from "../games/shared/sound.ts"
+import { holdSound, loadMuted, mutedStore, setMuted } from "../games/shared/sound.ts"
 import { onSpritesLoaded } from "../games/shared/sprites.ts"
 import { LangLink } from "../LangLink.tsx"
 import { routePath } from "../routes.ts"
@@ -93,31 +94,13 @@ function Score({ machine, t }: { machine: Machine; t: Copy }) {
   )
 }
 
-/** How far the run is ahead of the best one at the same time. */
-function Ghost({ machine, t }: { machine: Machine; t: Copy }) {
-  const delta = useHud(machine, (hud) => hud.ghostDelta)
-  if (delta === null) return null
-  const ahead = delta >= 0
-  return (
-    <span
-      className="ghost"
-      role="img"
-      aria-label={t.bar.ghost(formatScore(Math.abs(delta)), ahead)}
-      data-ahead={ahead}
-    >
-      {formatDelta(delta)}
-    </span>
-  )
-}
-
 function Hint({ machine }: { machine: Machine }) {
   return <p className="hint">{useHud(machine, (hud) => hud.hint)}</p>
 }
 
-function Retry({ machine, t, onPress }: { machine: Machine; t: Copy; onPress: () => void }) {
-  const over = useHud(machine, (hud) => hud.over)
+function Retry({ leaving, t, onPress }: { leaving: boolean; t: Copy; onPress: () => void }) {
   return (
-    <Button className="again" data-over={over} onPress={onPress}>
+    <Button className="again" isDisabled={leaving} onPress={onPress}>
       <RotateCcw aria-hidden size={15} strokeWidth={3} />
       {t.bar.retry}
     </Button>
@@ -150,11 +133,15 @@ function Result({
   machine,
   game,
   lang,
+  leaving,
+  onLeave,
   onRestart,
 }: {
   machine: Machine
   game: GameEntry
   lang: Lang
+  leaving: boolean
+  onLeave: (name: "retry" | "next-game", go: () => void) => Promise<void>
   onRestart: () => void
 }) {
   const hud = useHud(machine, (state) => (state.over ? state : null))
@@ -164,7 +151,8 @@ function Result({
       game={game}
       lang={lang}
       hud={hud}
-      isOver={() => machine.hud.state.over}
+      leaving={leaving}
+      onLeave={onLeave}
       onRestart={onRestart}
     />
   )
@@ -173,11 +161,38 @@ function Result({
 export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
   const t = COPY[lang]
   const { machine, module, canvas } = useCabinet(game, lang)
+  const [leaving, setLeaving] = useState(false)
+  const leavingRef = useRef(false)
   // A button would take the next key press if it kept the focus.
   const backToGame = () => canvas.current?.focus({ preventScroll: true })
-  const retry = () => {
+  const restart = () => {
     machine.restart()
     backToGame()
+  }
+  /** Post-game transitions share one ad flow and lock out duplicate taps. */
+  const leaveResult = async (name: "retry" | "next-game", go: () => void) => {
+    if (leavingRef.current || !machine.hud.state.over) return
+    leavingRef.current = true
+    setLeaving(true)
+    try {
+      await showTransitionAd({
+        name,
+        onBeforeAd: () => holdSound(true),
+        onAfterAd: () => holdSound(false),
+      })
+      if (!canvas.current?.isConnected || !machine.hud.state.over) return
+      go()
+    } finally {
+      leavingRef.current = false
+      setLeaving(false)
+    }
+  }
+  const retryFromBar = () => {
+    if (machine.hud.state.over) {
+      void leaveResult("retry", restart)
+      return
+    }
+    restart()
   }
   return (
     <section id="play" className="cabinet">
@@ -192,14 +207,11 @@ export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
         </Link>
         <h1 className="title">{game.copy[lang].name}</h1>
         <LangLink route={{ lang, slug: game.slug }} />
-        <Retry machine={machine} t={t} onPress={retry} />
+        <Retry leaving={leaving} t={t} onPress={retryFromBar} />
       </div>
       <div className="status">
         <Meter machine={machine} t={t} />
-        <div className="tally">
-          <Score machine={machine} t={t} />
-          <Ghost machine={machine} t={t} />
-        </div>
+        <Score machine={machine} t={t} />
         <BestIcon machine={machine} module={module} t={t} />
         <SoundToggle t={t} backToGame={backToGame} />
         <nav aria-label={t.bar.others} className="flex gap-1.5">
@@ -232,7 +244,14 @@ export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
           aria-label={t.bar.canvas}
           {...pointerProps(machine)}
         />
-        <Result machine={machine} game={game} lang={lang} onRestart={retry} />
+        <Result
+          machine={machine}
+          game={game}
+          lang={lang}
+          leaving={leaving}
+          onLeave={leaveResult}
+          onRestart={restart}
+        />
       </div>
     </section>
   )

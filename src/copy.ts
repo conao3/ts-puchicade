@@ -43,8 +43,6 @@ const ja = {
     canvas: "ゲーム画面",
     how: "遊び方",
     sound: "効果音",
-    ghost: (points: string, ahead: boolean) =>
-      `自己ベストの同じ時点より ${points} 点${ahead ? "上" : "下"}`,
   },
   result: {
     time: "時間切れ!",
@@ -148,8 +146,6 @@ const en: Copy = {
     canvas: "Game screen",
     how: "How to play",
     sound: "Sound",
-    ghost: (points, ahead) =>
-      `${points} points ${ahead ? "ahead of" : "behind"} your best run at this time`,
   },
   result: {
     time: "Time's up!",
@@ -211,10 +207,3 @@ const en: Copy = {
 export const COPY: Record<Lang, Copy> = { ja, en }
 
 export const formatScore = (score: number): string => score.toLocaleString("en-US")
-
-const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 })
-/** A signed number of at most 6 letters. */
-export const formatDelta = (delta: number): string => {
-  const size = Math.abs(delta)
-  return `${delta < 0 ? "-" : "+"}${size < 10_000 ? formatScore(size) : COMPACT.format(size)}`
-}
