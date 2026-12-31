@@ -33,7 +33,6 @@ const ja = {
   bar: {
     back: "一覧",
     backLabel: "ゲーム一覧へ戻る",
-    others: "ほかのゲーム",
     retry: "もう1回",
     seconds: (left: number) => `残り${left}秒`,
     danger: "危険",
@@ -136,7 +135,6 @@ const en: Copy = {
   bar: {
     back: "Games",
     backLabel: "Back to all games",
-    others: "Other games",
     retry: "Retry",
     seconds: (left) => `${left}s left`,
     danger: "Danger",

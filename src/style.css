@@ -141,11 +141,6 @@
     @apply text-mute;
   }
 
-  .switch {
-    @apply block h-8 w-11 overflow-hidden rounded-lg border-2 border-ink;
-    touch-action: manipulation;
-  }
-
   .hints {
     @apply mx-auto flex h-7 w-full max-w-3xl shrink-0 items-center gap-2 px-2.5 text-sm font-bold whitespace-nowrap;
   }

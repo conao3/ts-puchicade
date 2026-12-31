@@ -5,8 +5,6 @@ import { Button, Link } from "react-aria-components"
 import { showTransitionAd } from "../ads/adBreak.ts"
 import { COPY, formatScore } from "../copy.ts"
 import type { Copy } from "../copy.ts"
-import { thumbnailOf } from "../games/modules.ts"
-import { GAMES } from "../games/registry.ts"
 import type { GameEntry } from "../games/registry.ts"
 import { holdSound, loadMuted, mutedStore, setMuted } from "../games/shared/sound.ts"
 import { onSpritesLoaded } from "../games/shared/sprites.ts"
@@ -214,19 +212,6 @@ export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
         <Score machine={machine} t={t} />
         <BestIcon machine={machine} module={module} t={t} />
         <SoundToggle t={t} backToGame={backToGame} />
-        <nav aria-label={t.bar.others} className="flex gap-1.5">
-          {GAMES.filter(({ slug }) => slug !== game.slug).map(({ slug, copy, color }) => (
-            <Link
-              key={slug}
-              href={PAGE_BASE + routePath({ lang, slug })}
-              aria-label={copy[lang].name}
-              className="switch"
-              style={{ backgroundColor: color }}
-            >
-              <img src={thumbnailOf(slug)} alt="" className="size-full object-cover" />
-            </Link>
-          ))}
-        </nav>
       </div>
       <div className="hints">
         <Hint machine={machine} />
