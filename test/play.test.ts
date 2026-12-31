@@ -6,6 +6,7 @@ import { PLUG_KEY_ID, createPlug } from "../src/games/cork-pull/rules.ts"
 import * as iceFishing from "../src/games/ice-fishing/play.ts"
 import { seededRng } from "../src/games/shared/random.ts"
 import { fitView, floorFor, toField, toScreen } from "../src/games/shared/view.ts"
+import { findGame } from "../src/games/registry.ts"
 import * as splitBlade from "../src/games/split-blade/play.ts"
 import { BLADE_KEY_ID, createBlade } from "../src/games/split-blade/rules.ts"
 import type { World } from "../src/games/stack/world.ts"
@@ -159,7 +160,7 @@ describe("canvas", () => {
     expect(texts).toEqual([])
   })
 
-  it.each(Object.entries(MODULES))("%s draws a busy run", (_slug, module) => {
+  it.each(Object.entries(MODULES))("%s draws a busy run", (slug, module) => {
     const { ctx } = fakeCanvas()
     const play = openPlay(module)
     const at = module === splitBlade ? bladeSpot() : corkSpot()
@@ -172,7 +173,7 @@ describe("canvas", () => {
       play.draw(ctx, FRAME, count % 2 === 0)
     }
     expect(Number.isInteger(play.read("en").score)).toBe(true)
-    expect(play.read("en").maxStage).toBe(module === iceFishing ? 6 : 7)
+    expect(play.read("en").maxStage).toBe(findGame(slug)?.maxStage)
   })
 
   it.each(Object.entries(MODULES))("%s has a short hint in both languages", (_slug, module) => {
@@ -210,13 +211,14 @@ function fakeGame() {
       }
     },
   }
-  const machine = createMachine("fake", START, "ja")
+  const starts = vi.fn()
+  const machine = createMachine("fake", START, "ja", starts)
   machine.attach(module)
   calls.length = 0
   const end = () => {
     over = true
   }
-  return { machine, calls, end }
+  return { machine, calls, end, starts }
 }
 
 describe("machine", () => {
@@ -285,6 +287,24 @@ describe("machine", () => {
     expect(calls).toContain("open")
     expect(machine.hud.state).toMatchObject({ over: false, score: 0, record: 10 })
     expect(record()).toMatchObject({ plays: 1 })
+  })
+
+  it("reports the first press or key of every run once", () => {
+    const { machine, starts } = fakeGame()
+    machine.frame(ctx, FRAME, false)
+    machine.pointerMove(1, at)
+    machine.key("x", true)
+    machine.restart()
+    expect(starts).not.toHaveBeenCalled()
+    machine.pointerDown(1, at, false)
+    machine.pointerUp(1, at)
+    machine.key("a", true)
+    expect(starts).toHaveBeenCalledTimes(1)
+    machine.restart()
+    expect(starts).toHaveBeenCalledTimes(1)
+    machine.key("a", true)
+    machine.pointerDown(1, at, false)
+    expect(starts).toHaveBeenCalledTimes(2)
   })
 
   it("saves a run that is left early, but not one that nobody played", () => {

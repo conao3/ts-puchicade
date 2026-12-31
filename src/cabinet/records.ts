@@ -1,4 +1,5 @@
 import * as z from "zod"
+import { normalizePlayerName } from "../api/schema.ts"
 
 const count = z.int().nonnegative()
 /** Loose, so that a page from an older deploy keeps the fields it does not know. */
@@ -101,6 +102,36 @@ export function openSoundChoice(storage: RecordStorage | null, now = Date.now) {
     setMuted: (muted: boolean): void => {
       update((choice) => ({ ...choice, muted, updatedAt: now() }))
     },
+  }
+}
+
+export const PROFILE_KEY = "games.profile.v1"
+const ProfileSchema = z.looseObject({
+  playerId: z.uuid(),
+  name: z.string(),
+  updatedAt: z.number().nonnegative(),
+})
+export type PlayerProfile = z.infer<typeof ProfileSchema>
+
+/** crypto.randomUUID is missing on a page without HTTPS. */
+function newPlayerId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5")
+}
+
+/** Who the player is in the rankings. Nothing is stored before the first name. */
+export function openPlayerProfile(storage: RecordStorage | null, now = Date.now) {
+  const first: PlayerProfile = { playerId: newPlayerId(), name: "", updatedAt: 0 }
+  const { current, update } = openStored(PROFILE_KEY, ProfileSchema, first, storage)
+  return {
+    playerId: (): string => current().playerId,
+    name: (): string => current().name,
+    saveName: (name: string): PlayerProfile =>
+      update((profile) => ({ ...profile, name: normalizePlayerName(name), updatedAt: now() })),
   }
 }
 

@@ -36,6 +36,8 @@ const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26] as const
 
 /** False in the prerendered page. loadMuted reads the stored choice after mounting. */
 export const mutedStore = new Store(false)
+/** True while an ad plays. It is not the choice of the player, so it is never stored. */
+let held = false
 let choice: ReturnType<typeof openSoundChoice> | null = null
 let mixer: { context: AudioContext; out: AudioNode } | null = null
 const buffers = new Map<string, Promise<AudioBuffer>>()
@@ -67,7 +69,7 @@ const mayStart = (): boolean =>
 
 /** Start the audio, or start it again after the system stopped it. A game works without sound. */
 export function unlockSound(): void {
-  if (mutedStore.state || typeof AudioContext === "undefined" || !mayStart()) return
+  if (mutedStore.state || held || typeof AudioContext === "undefined" || !mayStart()) return
   try {
     if (!mixer) {
       const context = new AudioContext({ latencyHint: "interactive" })
@@ -87,17 +89,24 @@ export function unlockSound(): void {
   }
 }
 
+/** Stop every sound while an ad plays, and go back to the choice of the player after it. */
+export function holdSound(hold: boolean): void {
+  held = hold
+  if (hold) mixer?.context.suspend().catch(() => {})
+  else unlockSound()
+}
+
 const rateOf = (semitones: number): number => 2 ** (semitones / 12)
 
 /** Play a clip once. */
 async function play(clip: Clip, playbackRate: number, volume: number): Promise<void> {
   const loading = buffers.get(clip)
-  if (!mixer || !loading || mutedStore.state) return
+  if (!mixer || !loading || mutedStore.state || held) return
   const { context, out } = mixer
   const asked = performance.now()
   try {
     const [buffer] = await Promise.all([loading, context.resume()])
-    if (performance.now() - asked > LATE_MS || mutedStore.state) return
+    if (performance.now() - asked > LATE_MS || mutedStore.state || held) return
     const now = context.currentTime
     if (now - (lastStart.get(clip) ?? -1) < REPEAT_S) return
     lastStart.set(clip, now)

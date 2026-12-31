@@ -182,7 +182,7 @@
   }
 
   .result {
-    @apply pointer-events-none absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-3xl border-4 border-ink bg-paper px-9 py-5 text-center whitespace-nowrap;
+    @apply absolute top-1/2 left-1/2 flex max-h-[calc(100%-1rem)] w-80 -translate-x-1/2 -translate-y-1/2 flex-col items-stretch overflow-y-auto rounded-3xl border-4 border-ink bg-paper px-4 py-4 text-center whitespace-nowrap;
     box-shadow:
       inset 0 3px 0 rgb(255 255 255 / 0.85),
       0 6px 0 var(--color-ink),
@@ -207,7 +207,7 @@
   }
 
   .replay {
-    @apply pointer-events-auto mt-3 flex h-11 cursor-pointer items-center gap-1.5 rounded-2xl bg-alarm px-7 text-base font-extrabold text-white;
+    @apply mt-3 flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-2xl bg-alarm px-7 text-base font-extrabold text-white;
     touch-action: manipulation;
     box-shadow:
       inset 0 2px 0 rgb(255 255 255 / 0.32),
@@ -228,6 +228,118 @@
     box-shadow:
       inset 0 2px 0 rgb(255 255 255 / 0.2),
       0 1px 0 #7d0d25;
+  }
+
+  .next-game {
+    @apply mt-2.5 flex h-12 shrink-0 cursor-pointer items-center gap-2.5 rounded-2xl border-2 border-ink bg-card pr-2.5 pl-1.5 text-sm font-extrabold;
+    touch-action: manipulation;
+  }
+
+  .next-game img {
+    @apply h-8.5 w-13.5 shrink-0 rounded-lg object-cover;
+  }
+
+  .next-game[data-hovered] {
+    @apply bg-sunken;
+  }
+
+  .replay[data-disabled],
+  .next-game[data-disabled] {
+    @apply cursor-progress opacity-60;
+  }
+
+  .rank-form,
+  .rank-saved {
+    @apply mt-2.5 shrink-0 rounded-2xl bg-sunken px-2.5 py-2;
+  }
+
+  /* The cabinet turns selection off, and iOS then refuses to type. A font below 16 px makes it zoom. */
+  .rank-form input {
+    @apply h-10 min-w-0 flex-1 rounded-xl border-2 border-ink bg-white px-2 text-base font-bold select-text placeholder:text-mute/80;
+    -webkit-user-select: text;
+  }
+
+  .rank-submit {
+    @apply h-10 shrink-0 cursor-pointer rounded-xl bg-ink px-2 text-sm font-extrabold text-white;
+    touch-action: manipulation;
+  }
+
+  .rank-submit[data-disabled] {
+    @apply cursor-default opacity-50;
+  }
+
+  .rank-link {
+    @apply flex h-8 cursor-pointer items-center gap-1 text-sm font-bold underline underline-offset-2;
+    touch-action: manipulation;
+  }
+
+  .verdict {
+    @apply rounded-full bg-mute px-2 text-xs leading-5 font-extrabold text-white;
+  }
+
+  .verdict[data-improved="true"] {
+    @apply bg-ahead;
+  }
+
+  .leaderboard {
+    @apply max-w-3xl scroll-mt-4;
+  }
+
+  .plays {
+    @apply inline-flex h-8 items-center gap-1.5 rounded-full border-2 border-ink bg-card px-3 text-sm font-extrabold whitespace-nowrap tabular-nums;
+  }
+
+  .rank-note {
+    @apply mt-4 rounded-2xl border-2 border-line bg-card px-4 py-6 text-center font-bold text-mute;
+  }
+
+  .rank-list {
+    @apply mt-4 overflow-hidden rounded-2xl border-3 border-ink bg-card;
+  }
+
+  .rank-row {
+    @apply flex h-11 items-center gap-2 px-2.5 md:gap-3 md:px-4;
+  }
+
+  .rank-row + .rank-row {
+    @apply border-t-2 border-line;
+  }
+
+  .rank-row[data-self="true"] {
+    @apply bg-sunken;
+  }
+
+  /* The places between the last row and this one are left out. */
+  .rank-row + .rank-row[data-apart="true"] {
+    @apply border-t-4 border-dashed border-ink;
+  }
+
+  .rank {
+    @apply min-w-12 shrink-0 rounded-full border-2 border-transparent px-1.5 text-center text-sm font-extrabold tabular-nums;
+  }
+
+  .rank:is([data-rank="1"], [data-rank="2"], [data-rank="3"]) {
+    @apply border-ink;
+  }
+
+  .rank[data-rank="1"] {
+    background: #ffd24a;
+  }
+
+  .rank[data-rank="2"] {
+    background: #dfe3ea;
+  }
+
+  .rank[data-rank="3"] {
+    background: #f0b27a;
+  }
+
+  .you {
+    @apply shrink-0 rounded-full bg-ink px-2 text-xs leading-5 font-extrabold text-white;
+  }
+
+  .points {
+    @apply min-w-16 shrink-0 text-right font-black tabular-nums md:min-w-24;
   }
 
   .card {
@@ -267,6 +379,14 @@
 
   .tag {
     @apply rounded-full bg-line/60 px-2.5 py-0.5 text-sm font-bold;
+  }
+
+  .card-stats {
+    @apply flex h-6 items-center gap-3 text-sm font-bold whitespace-nowrap text-mute tabular-nums;
+  }
+
+  .champion {
+    @apply flex min-w-0 items-center gap-1 text-ink;
   }
 
   .best {

@@ -1,7 +1,14 @@
-import { describe, expect, it } from "vite-plus/test"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { PACE_LIMIT, closePace, ghostDeltaAt, ghostScoreAt, notePace } from "../src/cabinet/pace.ts"
 import { progressOf } from "../src/cabinet/progress.ts"
-import { SOUND_KEY, openRecord, openSoundChoice, recordKey } from "../src/cabinet/records.ts"
+import {
+  PROFILE_KEY,
+  SOUND_KEY,
+  openPlayerProfile,
+  openRecord,
+  openSoundChoice,
+  recordKey,
+} from "../src/cabinet/records.ts"
 import type { RecordStorage } from "../src/cabinet/records.ts"
 import { formatDelta } from "../src/copy.ts"
 import { GAMES } from "../src/games/registry.ts"
@@ -267,4 +274,75 @@ describe("sound choice", () => {
     choice.setMuted(true)
     expect(choice.muted()).toBe(true)
   })
+})
+
+describe("player profile", () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it("starts with a random id and no name, and stores nothing yet", () => {
+    const storage = memory()
+    const [one, two] = [openPlayerProfile(storage, NOW), openPlayerProfile(storage, NOW)]
+    expect(one.playerId()).toMatch(UUID)
+    expect(one.playerId()).not.toBe(two.playerId())
+    expect(one.name()).toBe("")
+    expect(storage.data.size).toBe(0)
+  })
+
+  it("makes a valid id without crypto.randomUUID", () => {
+    vi.stubGlobal("crypto", { getRandomValues: (list: Uint8Array) => list.fill(255) })
+    expect(openPlayerProfile(null).playerId()).toBe("ffffffff-ffff-4fff-bfff-ffffffffffff")
+  })
+
+  it("keeps the id and the name for the next visit", () => {
+    const storage = memory()
+    const profile = openPlayerProfile(storage, NOW)
+    profile.saveName("  Ada \u3000 L ")
+    expect(JSON.parse(storage.data.get(PROFILE_KEY) ?? "")).toEqual({
+      playerId: profile.playerId(),
+      name: "Ada L",
+      updatedAt: NOW(),
+    })
+    const again = openPlayerProfile(storage, NOW)
+    expect([again.playerId(), again.name()]).toEqual([profile.playerId(), "Ada L"])
+    again.saveName("Bob")
+    expect(openPlayerProfile(storage).name()).toBe("Bob")
+    expect(openPlayerProfile(storage).playerId()).toBe(profile.playerId())
+  })
+
+  it("takes the id that another tab stored first", () => {
+    const storage = memory()
+    const [one, two] = [openPlayerProfile(storage), openPlayerProfile(storage)]
+    one.saveName("Ada")
+    expect(two.saveName("Bob").playerId).toBe(one.playerId())
+    expect(two.playerId()).toBe(one.playerId())
+  })
+
+  it("keeps the first stored profile before the first update", () => {
+    const first = JSON.stringify({
+      playerId: "00000000-0000-4000-8000-000000000001",
+      name: "Ada",
+      updatedAt: 5,
+      later: "kept",
+    })
+    const storage = memory({ [PROFILE_KEY]: first })
+    openPlayerProfile(storage, NOW).saveName("Bob")
+    expect(storage.data.get(`${PROFILE_KEY}.original`)).toBe(first)
+    expect(storage.data.get(PROFILE_KEY)).toContain('"later":"kept"')
+  })
+
+  it.each(["{broken", "null", '{"playerId":"me","name":"Ada","updatedAt":5}'])(
+    "never writes over a profile that it cannot read: %s",
+    (raw) => {
+      const storage = memory({ [PROFILE_KEY]: raw })
+      const profile = openPlayerProfile(storage, NOW)
+      const id = profile.playerId()
+      expect(id).toMatch(UUID)
+      profile.saveName("Ada")
+      expect([profile.playerId(), profile.name()]).toEqual([id, "Ada"])
+      expect([...storage.data]).toEqual([[PROFILE_KEY, raw]])
+    },
+  )
 })

@@ -14,7 +14,7 @@ import { routePath } from "../routes.ts"
 import type { Lang } from "../site.ts"
 import type { Hud, Machine } from "./machine.ts"
 import type { PlayModule } from "./play.ts"
-import { progressOf } from "./progress.ts"
+import { ResultCard } from "./ResultCard.tsx"
 import { pointerProps, useCabinet } from "./useCabinet.ts"
 
 const ICON_PX = 30
@@ -146,68 +146,27 @@ function SoundToggle({ t, backToGame }: { t: Copy; backToGame: () => void }) {
   )
 }
 
-function ProgressBar({ machine, t }: { machine: Machine; t: Copy }) {
-  const progress = progressOf(useHud(machine, (hud) => hud))
-  const label =
-    progress.kind === "stage"
-      ? t.result.stage(progress.stage, progress.maxStage)
-      : progress.kind === "gap"
-        ? t.result.gap(formatScore(progress.points))
-        : progress.points > 0
-          ? t.result.gain(formatScore(progress.points))
-          : t.result.tie
-  return (
-    <>
-      <div
-        className="progress"
-        role="progressbar"
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={progress.percent}
-        data-kind={progress.kind}
-      >
-        <span className="progress-fill" style={{ width: `${progress.percent}%` }} />
-        {progress.kind === "gain" && progress.mark < 100 && (
-          <span className="progress-mark" style={{ left: `${progress.mark}%` }} />
-        )}
-      </div>
-      <p className="text-sm font-bold">{label}</p>
-    </>
-  )
-}
-
 function Result({
   machine,
-  t,
-  timed,
-  onRetry,
+  game,
+  lang,
+  onRestart,
 }: {
   machine: Machine
-  t: Copy
-  timed: boolean
-  onRetry: () => void
+  game: GameEntry
+  lang: Lang
+  onRestart: () => void
 }) {
-  const over = useHud(machine, (hud) => hud.over)
-  const score = useHud(machine, (hud) => hud.score)
-  const record = useHud(machine, (hud) => hud.record)
-  const prevRecord = useHud(machine, (hud) => hud.prevRecord)
-  if (!over) return null
+  const hud = useHud(machine, (state) => (state.over ? state : null))
+  if (!hud) return null
   return (
-    <div className="result" role="status">
-      <p className="text-2xl font-black text-alarm">{timed ? t.result.time : t.result.overflow}</p>
-      <p className="text-5xl font-black tabular-nums">{formatScore(score)}</p>
-      <p className="font-bold">
-        {score > prevRecord && score === record
-          ? t.result.best
-          : t.result.record(formatScore(record))}
-      </p>
-      <ProgressBar machine={machine} t={t} />
-      <Button className="replay" onPress={onRetry}>
-        <RotateCcw aria-hidden size={18} strokeWidth={3} />
-        {t.bar.retry}
-      </Button>
-    </div>
+    <ResultCard
+      game={game}
+      lang={lang}
+      hud={hud}
+      isOver={() => machine.hud.state.over}
+      onRestart={onRestart}
+    />
   )
 }
 
@@ -218,10 +177,6 @@ export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
   const backToGame = () => canvas.current?.focus({ preventScroll: true })
   const retry = () => {
     machine.restart()
-    backToGame()
-  }
-  const replay = () => {
-    machine.retry()
     backToGame()
   }
   return (
@@ -263,7 +218,7 @@ export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
       </div>
       <div className="hints">
         <Hint machine={machine} />
-        <a href="#guide" className="how">
+        <a href="#how-to" className="how">
           {t.bar.how}
           <ArrowDown aria-hidden size={13} strokeWidth={3} />
         </a>
@@ -277,7 +232,7 @@ export function Cabinet({ game, lang }: { game: GameEntry; lang: Lang }) {
           aria-label={t.bar.canvas}
           {...pointerProps(machine)}
         />
-        <Result machine={machine} t={t} timed={game.seconds !== null} onRetry={replay} />
+        <Result machine={machine} game={game} lang={lang} onRestart={retry} />
       </div>
     </section>
   )

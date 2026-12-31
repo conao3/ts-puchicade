@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import type { PointerEvent, RefObject } from "react"
+import { recordPlay } from "../api/client.ts"
 import type { GameEntry } from "../games/registry.ts"
 import { loadPlay } from "../games/modules.ts"
 import { unlockSound } from "../games/shared/sound.ts"
@@ -41,18 +42,21 @@ export function pointerProps(machine: Machine) {
 }
 
 const isControl = (target: EventTarget | null) =>
-  target instanceof Element && target.closest("a, button, input") !== null
+  target instanceof HTMLElement &&
+  (target.isContentEditable || target.closest("a, button, input, textarea, select") !== null)
 
 function listenToKeys(machine: Machine, isVisible: () => boolean): () => void {
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey || !isVisible()) return
     unlockSound()
+    // A name in the result may contain any key of the game.
+    if (isControl(event.target)) return
     const key = event.key.toLowerCase()
     if (key === "r") {
       if (!event.repeat) machine.restart()
       return
     }
-    if (!isControl(event.target) && machine.key(key, true, event.repeat)) event.preventDefault()
+    if (machine.key(key, true, event.repeat)) event.preventDefault()
   }
   const onKeyUp = (event: KeyboardEvent) => machine.key(event.key.toLowerCase(), false)
   window.addEventListener("keydown", onKeyDown)
@@ -145,6 +149,7 @@ export function useCabinet(
         over: false,
       },
       lang,
+      () => void recordPlay(game.slug),
     ),
   )
 

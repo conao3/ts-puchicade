@@ -1,5 +1,6 @@
 "$schema" = "node_modules/wrangler/config-schema.json"
 name = "puchicade"
+main = "src/worker.ts"
 account_id = "31d70a83a3750c0fd66140fe200f2f29"
 compatibility_date = "2026-12-13"
 workers_dev = false
@@ -17,3 +18,12 @@ directory = "./dist"
 base_path = "/games"
 html_handling = "auto-trailing-slash"
 not_found_handling = "404-page"
+binding = "ASSETS"
+# Only the API needs the script. Every page is served without running it.
+run_worker_first = ["/games/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "puchicade"
+database_id = "263d504f-5330-4795-8283-9e466af6d00f"
+migrations_dir = "migrations"

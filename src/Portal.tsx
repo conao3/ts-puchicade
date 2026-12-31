@@ -1,11 +1,14 @@
-import { ArrowUpRight } from "lucide-react"
+import { ArrowUpRight, Gamepad2 } from "lucide-react"
+import { useSelector } from "@tanstack/react-store"
+import { useEffect } from "react"
 import { Link } from "react-aria-components"
 import { AdSlot } from "./AdSlot.tsx"
 import { GameCard, Tags } from "./GameCard.tsx"
 import { LangLink } from "./LangLink.tsx"
 import mark from "./assets/mark.webp"
 import pekora from "./assets/pekora.webp"
-import { COPY } from "./copy.ts"
+import { fetchStats, liveStore } from "./api/client.ts"
+import { COPY, formatScore } from "./copy.ts"
 import { GAMES } from "./games/registry.ts"
 import { routePath } from "./routes.ts"
 import type { Route } from "./routes.ts"
@@ -14,6 +17,8 @@ import { ADSENSE_CLIENT, ADSENSE_SLOTS } from "./site.ts"
 export function Portal({ route }: { route: Route }) {
   const { lang } = route
   const t = COPY[lang]
+  const stats = useSelector(liveStore, (live) => live.stats)
+  useEffect(() => void fetchStats(), [])
   return (
     <>
       <header className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 md:px-8">
@@ -38,13 +43,26 @@ export function Portal({ route }: { route: Route }) {
       <div className="mx-auto max-w-6xl px-4 pt-4 pb-14 md:px-8 md:pt-8">
         <h1 className="text-3xl leading-tight font-black md:text-5xl">{t.home.heading}</h1>
         <p className="mt-3 max-w-2xl">{t.home.lead}</p>
-        <section aria-labelledby="games" className="mt-8">
+        <p className="mt-3 h-8">
+          {stats && (
+            <span className="plays">
+              <Gamepad2 aria-hidden size={16} strokeWidth={2.5} />
+              {t.home.plays(formatScore(stats.totalPlays))}
+            </span>
+          )}
+        </p>
+        <section aria-labelledby="games" className="mt-5">
           <h2 id="games" className="sr-only">
             {t.home.games}
           </h2>
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {GAMES.map((game) => (
-              <GameCard key={game.slug} game={game} lang={lang} />
+              <GameCard
+                key={game.slug}
+                game={game}
+                lang={lang}
+                stats={stats?.games[game.slug] ?? null}
+              />
             ))}
           </div>
         </section>

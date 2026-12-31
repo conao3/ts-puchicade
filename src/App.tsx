@@ -4,7 +4,10 @@ import { RouterProvider } from "react-aria-components"
 import { Footer } from "./Footer.tsx"
 import { GamePage } from "./GamePage.tsx"
 import { Portal } from "./Portal.tsx"
+import { configureAds, syncAdSound } from "./ads/adBreak.ts"
 import { findGame } from "./games/registry.ts"
+import { loadMuted, mutedStore } from "./games/shared/sound.ts"
+import { NavigateContext } from "./navigate.ts"
 import { parseRoute } from "./routes.ts"
 import type { Route } from "./routes.ts"
 import { pageText, pageUrl } from "./seo.ts"
@@ -34,6 +37,13 @@ export function App({ first }: { first: Route }) {
     return () => window.removeEventListener("popstate", onPopState)
   }, [])
 
+  useEffect(() => {
+    loadMuted()
+    configureAds(mutedStore.state)
+    const { unsubscribe } = mutedStore.subscribe((muted) => syncAdSound(muted))
+    return unsubscribe
+  }, [])
+
   const navigate = (href: string) => {
     const url = new URL(href, location.href)
     const next = url.origin === location.origin ? parseRoute(url.pathname, PAGE_BASE) : null
@@ -51,13 +61,15 @@ export function App({ first }: { first: Route }) {
   const game = findGame(route.slug)
   return (
     <RouterProvider navigate={navigate}>
-      <main ref={main} tabIndex={-1} className="outline-none">
-        {game ? (
-          <GamePage key={game.slug} game={game} lang={route.lang} />
-        ) : (
-          <Portal route={route} />
-        )}
-      </main>
+      <NavigateContext value={navigate}>
+        <main ref={main} tabIndex={-1} className="outline-none">
+          {game ? (
+            <GamePage key={game.slug} game={game} lang={route.lang} />
+          ) : (
+            <Portal route={route} />
+          )}
+        </main>
+      </NavigateContext>
       <Footer route={route} />
     </RouterProvider>
   )

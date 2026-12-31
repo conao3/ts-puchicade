@@ -16,7 +16,9 @@ import type { Vec } from "../src/games/shared/view.ts"
 import { BLADE_KEY_ID, createBlade } from "../src/games/split-blade/rules.ts"
 import type { World } from "../src/games/stack/world.ts"
 import { ROUTES, routePath } from "../src/routes.ts"
-import { SITE_BASE } from "../src/site.ts"
+import { ORIGIN, SITE_BASE } from "../src/site.ts"
+import { handleApiRequest } from "../src/worker.ts"
+import { memoryD1 } from "../test/d1.ts"
 
 type Size = { name: string; width: number; height: number; scale: number; touch: boolean }
 const SIZES: readonly Size[] = [
@@ -29,14 +31,42 @@ const SIZES: readonly Size[] = [
 const SEED = 1
 /** An untouched pile of this seed overflows early. */
 const SHORT_SEED = 38
-/** Game frames may take 50 ms at most, so 3 times faster frames play the same steps. */
-const FAST_CLOCK = `const next = requestAnimationFrame.bind(window); window.requestAnimationFrame = (draw) => next((now) => draw(now * 3));`
+/** Every frame plays 4 steps of 48 ms, the longest that a game takes, and only the last one draws. */
+const FAST_CLOCK = `{
+  const next = requestAnimationFrame.bind(window)
+  const waiting = new Map()
+  let [id, time, asked, hidden] = [0, 0, false, false]
+  for (const name of ["drawImage", "fill", "fillRect", "fillText", "stroke", "strokeText"]) {
+    const draw = CanvasRenderingContext2D.prototype[name]
+    CanvasRenderingContext2D.prototype[name] = function (...args) { if (!hidden) draw.apply(this, args) }
+  }
+  const ask = () => {
+    if (asked || waiting.size === 0) return
+    asked = true
+    next(() => {
+      asked = false
+      for (const step of [1, 2, 3, 4]) {
+        hidden = step < 4
+        time = Math.max(time, performance.now()) + 48
+        const due = [...waiting.values()]
+        waiting.clear()
+        for (const run of due) run(time)
+      }
+      ask()
+    })
+  }
+  window.requestAnimationFrame = (run) => { waiting.set(++id, run); ask(); return id }
+  window.cancelAnimationFrame = (old) => waiting.delete(old)
+};`
 
 /** Count the sounds that start, because nobody listens to this browser. */
 const COUNT_SOUNDS = `window.sounds = 0; const startSound = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...args) { window.sounds += 1; return startSound.apply(this, args) };`
 
 /** React Aria waits 80 ms for the click of a tap, and then clicks by itself. Without the wait, the real click is always late. */
 const LATE_CLICKS = `const wait = window.setTimeout; window.setTimeout = (run, ms, ...args) => (ms === 80 ? queueMicrotask(run) : wait(run, ms, ...args)); window.late = 0; let byItself = false; addEventListener("pointerdown", () => { byItself = false }, true); addEventListener("click", (e) => { if (!e.isTrusted) byItself = true; else if (byItself) window.late += 1 }, true);`
+
+/** A library with an ad for every break. It keeps what the page asks for, and the test ends the ad. */
+const TEST_ADS = `window.breaks = []; window.adConfig = () => {}; window.adBreak = (options) => { window.breaks.push(options.name); options.beforeAd(); window.endAd = () => { options.afterAd(); options.adBreakDone({ breakStatus: "viewed" }) } };`
 
 const dist = join(import.meta.dirname, "../dist")
 const shots = process.argv[2]
@@ -121,13 +151,51 @@ function call(method: string, params: object = {}, sessionId?: string): Promise<
   })
 }
 
+const base64 = (text: string) => Buffer.from(text).toString("base64")
+
+/** Answer the API with the real Worker code and an own database, and load nothing from the ad network. */
+async function answer(db: ReturnType<typeof memoryD1>, request: Reply) {
+  const { pathname, search } = new URL(request.url)
+  if (pathname.endsWith("/adsbygoogle.js")) {
+    const headers = { "Content-Type": "text/javascript", "Access-Control-Allow-Origin": "*" }
+    return {
+      responseCode: 200,
+      responseHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })),
+    }
+  }
+  const path = pathname.slice(pathname.indexOf("/api/") + 1)
+  const response = await handleApiRequest(
+    new Request(`${ORIGIN}${SITE_BASE}${path}${search}`, {
+      method: request.method,
+      headers: request.headers,
+      body: request.postData,
+    }),
+    { DB: db },
+  )
+  return {
+    responseCode: response.status,
+    responseHeaders: [...response.headers].map(([name, value]) => ({ name, value })),
+    body: base64(await response.text()),
+  }
+}
+
 async function openPage(size: Size, before = "", seed = SEED) {
+  const db = memoryD1()
   const { browserContextId } = await call("Target.createBrowserContext")
   const { targetId } = await call("Target.createTarget", { url: "about:blank", browserContextId })
   const { sessionId } = await call("Target.attachToTarget", { targetId, flatten: true })
   const send = (method: string, params: object = {}) => call(method, params, sessionId)
   const problems: string[] = []
+  let closed = false
   listeners.set(sessionId, ({ method, params }) => {
+    if (method === "Fetch.requestPaused") {
+      // The page may be gone before its last answer.
+      answer(db, params.request)
+        .then((reply) => send("Fetch.fulfillRequest", { requestId: params.requestId, ...reply }))
+        .catch((error: unknown) => {
+          if (!closed) problems.push(String(error))
+        })
+    }
     if (method === "Runtime.exceptionThrown") {
       const { exception, text } = params.exceptionDetails
       problems.push(exception?.description ?? text)
@@ -140,6 +208,11 @@ async function openPage(size: Size, before = "", seed = SEED) {
     }
   })
   await Promise.all(["Runtime", "Log", "Page"].map((domain) => send(`${domain}.enable`)))
+  await send("Fetch.enable", {
+    patterns: ["*/api/*", "https://pagead2.googlesyndication.com/*"].map((urlPattern) => ({
+      urlPattern,
+    })),
+  })
   const source = `crypto.getRandomValues = (list) => list.fill(${seed});${before}`
   await send("Page.addScriptToEvaluateOnNewDocument", { source })
   await send("Emulation.setDeviceMetricsOverride", {
@@ -183,6 +256,7 @@ async function openPage(size: Size, before = "", seed = SEED) {
     await pointer("up", at)
   }
   return {
+    db,
     problems,
     run,
     until,
@@ -199,7 +273,7 @@ async function openPage(size: Size, before = "", seed = SEED) {
       await tap(at)
     },
     key: async (key: string) => {
-      const text = key === " " ? { text: " " } : {}
+      const text = key.length === 1 ? { text: key } : {}
       await send("Input.dispatchKeyEvent", { type: "keyDown", key, ...text })
       return () => send("Input.dispatchKeyEvent", { type: "keyUp", key })
     },
@@ -208,7 +282,10 @@ async function openPage(size: Size, before = "", seed = SEED) {
       const { data } = await send("Page.captureScreenshot", { captureBeyondViewport: full })
       await writeFile(join(shots, `${size.name}-${name}.png`), Buffer.from(data, "base64"))
     },
-    close: () => call("Target.disposeBrowserContext", { browserContextId }),
+    close: () => {
+      closed = true
+      return call("Target.disposeBrowserContext", { browserContextId })
+    },
   }
 }
 
@@ -274,9 +351,9 @@ async function stageOf(page: Page) {
   }
 }
 
-async function playBlade(page: Page) {
+async function playBlade(page: Page, seed = SEED) {
   const { spot, floorY } = await stageOf(page)
-  const key = spot(createBlade(seededRng(SEED), floorY), BLADE_KEY_ID)
+  const key = spot(createBlade(seededRng(seed), floorY), BLADE_KEY_ID)
   await page.pointer("down", { x: key.x, y: key.y - 30 })
   await page.pointer("move", { x: key.x, y: key.y })
   await sleep(220)
@@ -472,7 +549,10 @@ async function checkRecovery(size: Size): Promise<string> {
   return `${size.name}: lost input and broken records are handled`
 }
 
-/** A run that nobody plays overflows, and a tap starts the next one. */
+/** The point halfway between the top of the canvas and the result. */
+const ABOVE_RESULT = `(() => { const stage = document.querySelector(".stage").getBoundingClientRect(); const card = document.querySelector(".result").getBoundingClientRect(); return { x: stage.x + stage.width / 2, y: (stage.y + card.y) / 2 } })()`
+
+/** A run that nobody plays overflows, and a tap beside the result starts the next one. */
 async function checkEnd(size: Size): Promise<string> {
   const page = await openPage(size, FAST_CLOCK, SHORT_SEED)
   try {
@@ -480,13 +560,46 @@ async function checkEnd(size: Size): Promise<string> {
     await page.until(`document.querySelector(".result")`, "the run ends", 25_000)
     await page.shot("split-blade-result")
     await sleep(800)
-    await page.click(".stage")
-    await page.until(`!document.querySelector(".result") && ${SCORE} === 0`, "a tap restarts")
+    await page.click(".result .progress")
+    await sleep(100)
+    assert.ok(
+      await page.run(`document.querySelector(".result") !== null`),
+      "a tap on the result stays",
+    )
+    await page.tap(await page.run(ABOVE_RESULT))
+    await page.until(`!document.querySelector(".result")`, "a tap restarts")
     assert.deepEqual(page.problems, [])
   } finally {
     await page.close()
   }
   return `${size.name}: the result and the restart work`
+}
+
+/** The result waits for the ad, and a second press does nothing. */
+async function watchAd(page: Page, name: string) {
+  await page.until("window.endAd", "the ad starts")
+  const disabled = `[...document.querySelectorAll(".replay, .next-game")].map((e) => e.disabled)`
+  assert.deepEqual(await page.run(disabled), [true, true])
+  assert.deepEqual(await page.run("window.breaks"), [name])
+  await page.run("window.endAd()")
+}
+
+/** The button of the result starts the next run after the ad, and only once. */
+async function checkReplay(size: Size): Promise<string> {
+  const page = await openPage(size, FAST_CLOCK + TEST_ADS, SHORT_SEED)
+  try {
+    await page.goto("split-blade/", PLAYING)
+    await page.until(`document.querySelector(".result")`, "the run ends", 25_000)
+    await sleep(400)
+    await page.click(".replay")
+    await watchAd(page, "retry")
+    await page.until(`!document.querySelector(".result")`, "the next run starts")
+    assert.equal(await page.run("document.activeElement.className"), "stage")
+    assert.deepEqual(page.problems, [])
+  } finally {
+    await page.close()
+  }
+  return `${size.name}: the replay button works`
 }
 
 /** One tap presses once, even when the browser is slow to send its click. */
@@ -511,6 +624,173 @@ async function checkLateClicks(size: Size): Promise<string> {
   return `${size.name}: a late click does not press twice`
 }
 
+const CARD = `(() => {
+  const box = (e) => e.getBoundingClientRect()
+  const card = document.querySelector(".result")
+  const stage = box(document.querySelector(".stage"))
+  const all = [...card.querySelectorAll("*")].filter((e) => !(e instanceof SVGElement) && e.getClientRects().length)
+  const rows = [...card.children].map(box)
+  const inner = box(card)
+  return {
+    wide: document.documentElement.scrollWidth - innerWidth,
+    margins: [inner.left - stage.left, stage.right - inner.right, inner.top - stage.top, stage.bottom - inner.bottom].map(Math.round),
+    scrolls: card.scrollHeight - card.clientHeight,
+    overlap: Math.max(...rows.slice(1).map((r, i) => rows[i].bottom - r.top)),
+    out: all.filter((e) => box(e).left < inner.left || box(e).right > inner.right).map((e) => e.className),
+    cut: all.filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline" && e.tagName !== "INPUT").map((e) => e.textContent),
+    small: Math.min(...all.map((e) => parseFloat(getComputedStyle(e).fontSize))),
+  }
+})()`
+
+/** The result fits the canvas in both languages. The page ends in the language that it had. */
+async function checkCard(page: Page, name: string) {
+  for (const _ of ["ja", "en"]) {
+    const lang = await page.run("document.documentElement.lang")
+    const card = await page.run(CARD)
+    const where = `${name} ${lang} ${JSON.stringify(card)}`
+    assert.ok(card.wide <= 0 && card.scrolls <= 0, `the result overflows: ${where}`)
+    assert.ok(Math.min(...card.margins) >= 8, `the result fits the canvas: ${where}`)
+    assert.ok(card.overlap <= 0, `overlap: ${where}`)
+    assert.deepEqual([card.out, card.cut], [[], []], `text is cut: ${where}`)
+    assert.ok(card.small >= 12, `small text: ${where}`)
+    await page.shot(`${name}-${lang}`)
+    await page.click(".lang")
+    await page.until(`document.documentElement.lang !== "${lang}"`, "the language changes")
+  }
+}
+
+/** Fill the ranking with 24 players that have the longest names and scores. */
+function seedRanking({ db }: Page) {
+  const plays = db.sqlite.prepare("INSERT INTO play_stats VALUES (?, ?, 1)")
+  plays.run("split-blade", 1_234_566)
+  plays.run("ice-fishing", 999)
+  const entry = db.sqlite.prepare(
+    "INSERT INTO leaderboard_entries (slug, player_id, player_name, score, stage, created_at, updated_at) VALUES ('split-blade', ?, ?, ?, 7, 1, 1)",
+  )
+  const names = ["斬撃分裂の達人になりたいスライム王", "WWWWWWWWWWWWWWWW", "Mio", "ゆうた"]
+  for (let place = 0; place < 24; place += 1) {
+    entry.run(`player-${place}`, names[place % names.length]!, 10_000_000 - place * 1000)
+  }
+}
+
+/** From the first press to the ranking, the next game and the list. */
+async function checkRanking(size: Size): Promise<string> {
+  const page = await openPage(size, FAST_CLOCK + TEST_ADS, SHORT_SEED)
+  const result = `document.querySelector(".result")`
+  const plays = `document.querySelector("#ranking .plays")?.textContent`
+  const rows = `document.querySelectorAll(".rank-row").length`
+  try {
+    seedRanking(page)
+    await page.goto("split-blade/", PLAYING)
+    await page.until(`${rows} === 20`, "the ranking is on the page")
+    assert.equal(await page.run(plays), "累計 1,234,566 回プレイ", "a visit is not a play")
+    await playBlade(page, SHORT_SEED)
+    await page.until(`${plays} === "累計 1,234,567 回プレイ"`, "the first press counts a play")
+    await page.until(result, "the run ends", 60_000)
+    const score = await page.run(SCORE)
+    assert.ok(score > 0, "the run has a score")
+    await sleep(400)
+    await checkCard(page, "result-form")
+
+    const input = `document.querySelector(".rank-form input")`
+    const disabled = `document.querySelector(".rank-submit").disabled`
+    assert.deepEqual(await page.run(`[${input}.value, ${disabled}]`), ["", true])
+    await page.click(".rank-form input")
+    await page.until(`document.activeElement === ${input}`, "the name gets the focus")
+    for (const key of " rR r ") await (await page.key(key))()
+    assert.deepEqual(await page.run(`[${input}.value, ${disabled}]`), [" rR r ", false])
+    assert.equal(await page.run(SCORE), score, "typing a name does not restart")
+    await page.shot("result-name")
+    await page.run(
+      `{ const real = window.fetch; window.fetch = () => { window.fetch = real; return Promise.reject(new TypeError("offline")) } }`,
+    )
+    await page.click(".rank-submit")
+    await page.until(`document.querySelector(".rank-form [role=alert]")`, "a failure is shown")
+    await checkCard(page, "result-error")
+    await page.click(".rank-submit")
+    await page.until(`document.querySelector(".rank-saved")`, "the score is saved")
+    assert.match(
+      await page.run(`document.querySelector(".rank-saved").textContent`),
+      /25位 \/ 25人記録更新/,
+    )
+    assert.equal(
+      await page.run(`JSON.parse(localStorage.getItem("games.profile.v1")).name`),
+      "rR r",
+    )
+    await checkCard(page, "result-saved")
+
+    const own = `document.querySelector('.rank-row[data-self="true"][data-apart="true"]')`
+    await page.until(`${rows} === 21 && ${own}`, "the ranking shows the player below the top")
+    assert.match(await page.run(`${own}.textContent`), /^25位rR rあなた/)
+    await page.click(".rank-saved a")
+    await page.until("scrollY > innerHeight * 0.5", "the link opens the ranking")
+    await sleep(700)
+    assert.deepEqual(
+      await page.run(
+        `[...document.querySelectorAll(".rank-row, .leaderboard *")].filter((e) => e.getBoundingClientRect().right > innerWidth - 8).map((e) => e.textContent)`,
+      ),
+      [],
+      "the ranking fits the page",
+    )
+    await page.shot("ranking")
+    await page.run(
+      "document.querySelector('.rank-list').lastElementChild.scrollIntoView({ block: 'end', behavior: 'instant' })",
+    )
+    await page.shot("ranking-self")
+    await page.run("scrollTo({ top: 0, behavior: 'instant' })")
+    await sleep(200)
+
+    await page.click(".rank-saved button")
+    await page.until(input, "the name can change")
+    await page.click(".rank-form input")
+    await page.run(`${input}.setSelectionRange(9, 9)`)
+    await (
+      await page.key("!")
+    )()
+    await page.click(".rank-submit")
+    await page.until(`${own}?.textContent.includes("rR r!")`, "the ranking shows the new name")
+    assert.match(await page.run(`document.querySelector(".rank-saved").textContent`), /記録更新/)
+
+    await page.click(".next-game")
+    await watchAd(page, "next-game")
+    await page.until(
+      `location.pathname.endsWith("/ice-fishing/") && ${PLAYING}`,
+      "the next game opens after the ad",
+    )
+    assert.equal(await page.run("scrollY"), 0)
+    await page.until(`${plays} === "累計 999 回プレイ"`, "the next game has its own count")
+    await page.until(`document.querySelector(".rank-note")`, "an empty ranking")
+    await page.run("document.querySelector('#ranking').scrollIntoView({ behavior: 'instant' })")
+    await page.shot("ranking-empty")
+
+    for (const [path, total, champion] of [
+      ["", "累計 1,235,566 回プレイ", "1位"],
+      ["en/", "1,235,566 total plays", "#1"],
+    ] as const) {
+      await page.goto(
+        path,
+        `document.querySelector(".plays") && document.querySelector(".champion")`,
+      )
+      assert.equal(await page.run(`document.querySelector(".plays").textContent`), total)
+      const top = await page.run(`document.querySelector(".champion").textContent`)
+      assert.equal(top, `${champion} 斬撃分裂の達人になりたいスライム王 10,000,000`)
+      assert.deepEqual(
+        await page.run(
+          `[...document.querySelectorAll(".card")].filter((card) => [...card.querySelectorAll(".card-stats, .card-stats *")].some((e) => e.getBoundingClientRect().right > card.getBoundingClientRect().right - 8)).map((e) => e.textContent)`,
+        ),
+        [],
+        "the counts fit the card",
+      )
+      assert.ok(await page.run("document.documentElement.scrollWidth <= innerWidth"))
+      await page.shot(path ? "portal-plays-en" : "portal-plays-ja", true)
+    }
+    assert.deepEqual(page.problems, [])
+  } finally {
+    await page.close()
+  }
+  return `${size.name}: the ranking, the play counts and the way to the next game work`
+}
+
 const started = performance.now()
 try {
   const phone = SIZES[2]!
@@ -521,7 +801,9 @@ try {
     checkPortal(desktop),
     checkRecovery(phone),
     checkEnd(phone),
+    checkReplay(phone),
     checkLateClicks(phone),
+    ...SIZES.map(checkRanking),
   ])
   console.log(reports.join("\n"))
   const seconds = ((performance.now() - started) / 1000).toFixed(1)

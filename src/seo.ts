@@ -1,3 +1,4 @@
+import { PLAYER_NAME_MAX } from "./api/schema.ts"
 import { COPY } from "./copy.ts"
 import { GAMES, findGame } from "./games/registry.ts"
 import { ROUTES, otherLang, routePath } from "./routes.ts"
@@ -136,7 +137,7 @@ export function renderHead(route: Route): string {
     ...(ADSENSE_CLIENT
       ? [
           named("google-adsense-account", ADSENSE_CLIENT),
-          `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${escape(ADSENSE_CLIENT)}" crossorigin="anonymous"></script>`,
+          `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${escape(ADSENSE_CLIENT)}" data-ad-frequency-hint="30s" crossorigin="anonymous"></script>`,
         ]
       : []),
     `<script type="application/ld+json">${JSON.stringify(structuredData(route)).replaceAll("<", "\\u003c")}</script>`,
@@ -174,7 +175,7 @@ export function renderLlms(): string {
 
 > ${home.description}
 
-${BRAND} is a collection of small canvas games by conao3. Every game starts when its page opens, works with touch and mouse, and keeps the best score in the browser only. There is no account and no HTTP API.
+${BRAND} is a collection of small canvas games by conao3. Every game starts when its page opens, works with touch and mouse, and keeps the best score in the browser. After a run, the player can enter a name of up to ${PLAYER_NAME_MAX} characters and submit the score to the leaderboard of that game, which shows the best score of each player. The site also counts the runs played in each game. There is no account.
 
 ## Pages
 

@@ -7,7 +7,7 @@ import { browserStorage, openRecord } from "./records.ts"
 
 const MAX_FRAME_S = 0.05
 /** Ignore taps right after the end, so that the result can be read. */
-const RESULT_GUARD_S = 0.35
+export const RESULT_GUARD_S = 0.35
 
 export type Hud = Reading & {
   record: number
@@ -19,8 +19,16 @@ export type Hud = Reading & {
 
 const newSeed = (): number => crypto.getRandomValues(new Uint32Array(1))[0]!
 
-/** Runs one game after another, and connects them to the page. */
-export function createMachine(slug: string, start: Reading, firstLang: Lang) {
+/**
+ * Runs one game after another, and connects them to the page. onPlayStart gets
+ * the first press or key of every run, so a visit without play does not count.
+ */
+export function createMachine(
+  slug: string,
+  start: Reading,
+  firstLang: Lang,
+  onPlayStart?: () => void,
+) {
   const hud = new Store<Hud>({ ...start, record: 0, prevRecord: 0, ghostDelta: null })
   const keys = new Set<string>()
   let lang = firstLang
@@ -60,6 +68,12 @@ export function createMachine(slug: string, start: Reading, firstLang: Lang) {
     const result = { score, stage, plays: counted ? 0 : 1 }
     record.add(score > 0 ? { ...result, pace: closePace(pace, score) } : result)
     counted = true
+  }
+
+  const touch = () => {
+    if (touched) return
+    touched = true
+    onPlayStart?.()
   }
 
   const cancel = () => {
@@ -121,7 +135,7 @@ export function createMachine(slug: string, start: Reading, firstLang: Lang) {
       }
       if (press) play.cancel()
       press = { id, from: at, last: at, startedAt: performance.now(), mouse }
-      touched = true
+      touch()
       play.press(at)
     },
     pointerMove: (id: number, at: Vec) => {
@@ -151,7 +165,7 @@ export function createMachine(slug: string, start: Reading, firstLang: Lang) {
       if (!used) return false
       if (down) {
         keys.add(key)
-        touched = true
+        touch()
       } else {
         keys.delete(key)
       }

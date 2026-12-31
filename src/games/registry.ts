@@ -19,6 +19,8 @@ export type GameEntry = {
   slug: string
   /** Length of one run, or null when the run ends by overflowing. */
   seconds: number | null
+  /** The highest stage that the game has. The ranking accepts nothing above it. */
+  maxStage: number
   color: string
   copy: Record<Lang, GameCopy>
 }
@@ -27,6 +29,7 @@ export const GAMES: readonly GameEntry[] = [
   {
     slug: "split-blade",
     seconds: null,
+    maxStage: 7,
     color: "#ff9fb2",
     copy: {
       ja: {
@@ -76,6 +79,7 @@ export const GAMES: readonly GameEntry[] = [
   {
     slug: "ice-fishing",
     seconds: 60,
+    maxStage: 6,
     color: "#8fd8f5",
     copy: {
       ja: {
@@ -129,6 +133,7 @@ export const GAMES: readonly GameEntry[] = [
   {
     slug: "cork-pull",
     seconds: null,
+    maxStage: 7,
     color: "#8fe0c8",
     copy: {
       ja: {
