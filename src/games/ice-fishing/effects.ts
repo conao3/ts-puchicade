@@ -2,12 +2,15 @@ import { MERGE_FREEZE_S, SKY_Y, jolt, popup, ring, scatter } from "../shared/fx.
 import type { Fx } from "../shared/fx.ts"
 import { GOLD } from "../shared/marks.ts"
 import {
+  playBonk,
   playCatch,
   playCork,
   playCrack,
   playFever,
   playMerge,
   playPerfect,
+  playSnap,
+  playTreasure,
 } from "../shared/sound.ts"
 import { FISH_COLORS } from "./fish.ts"
 import { HOLE_X, ICE_BOTTOM, ICE_TOP } from "./rules.ts"
@@ -47,7 +50,7 @@ export function feedFishing(
         pull: -60,
       })
       if (!event.treasure) continue
-      playFever()
+      playTreasure()
       fx.flash = Math.max(fx.flash, 0.6)
       scatter(fx, event, 60, 420, PARTY)
       popup(fx, words.treasure, { x: event.x, y: event.y - 30 }, 36, GOLD)
@@ -64,12 +67,12 @@ export function feedFishing(
       ring(fx, hole, 30, 260, GOLD, 0.6)
       popup(fx, words.frenzy, { x: HOLE_X, y: ICE_BOTTOM + 52 }, 34, GOLD)
     } else if (event.kind === "bonk") {
-      playCork("nudge")
+      playBonk(true)
       jolt(fx, 5)
       ring(fx, event, 6, 48, "#ff7a5c", 0.3)
       popup(fx, "BONK!", { x: event.x, y: event.y - 8 }, 26, "#ffb199")
     } else if (event.kind === "nudge") {
-      playCork("nudge")
+      playBonk(false)
       ring(fx, event, 6, 26, "#d8f3ff", 0.25)
     } else if (event.kind === "crack") {
       playCrack()
@@ -84,7 +87,7 @@ export function feedFishing(
       ring(fx, hole, 20, 170, "#ffffff", 0.45)
       popup(fx, words.crack, sky, 38, "#ffffff")
     } else if (event.kind === "snap") {
-      playCrack(true)
+      playSnap()
       fx.shake = 9
       scatter(fx, event, 20, 240, ["#ff5c5c", "#ffffff"])
       popup(fx, words.snap, sky, 34, "#ff9b9b")

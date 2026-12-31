@@ -1,12 +1,14 @@
 import { INK } from "../shared/fx.ts"
 import type { Fx } from "../shared/fx.ts"
 import { GOLD } from "../shared/marks.ts"
+import { loadSprite } from "../shared/sprites.ts"
 import type { Vec, View } from "../shared/view.ts"
 import { colorOf } from "../stack/creature.ts"
 import { drawInviteRing, drawStackScene } from "../stack/scene.ts"
 import type { DrawOver, Theme } from "../stack/scene.ts"
 import { BLADE_REGEN_S, MAX_BLADES } from "../stack/world.ts"
 import type { Body, World } from "../stack/world.ts"
+import bgUrl from "./bg.webp"
 import { BLADE_KEY_ID, isDoubleLock, isGlinting, previewShots } from "./rules.ts"
 
 type Ctx = CanvasRenderingContext2D
@@ -19,6 +21,7 @@ const THEME: Theme = {
   inside: "#2f2459",
   low: "#1d1640",
   wall: "#fff6e3",
+  backdrop: loadSprite(bgUrl),
 }
 
 function drawArrow(ctx: Ctx, from: Vec, to: Vec, color: string): void {

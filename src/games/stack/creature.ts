@@ -32,7 +32,7 @@ const DEEP = ["#d42f63", "#e06a12", "#eab20c", "#2fa843", "#1c7fd6", "#6f35d6", 
 
 const SPRITES = [stage1, stage2, stage3, stage4, stage5, stage6, stage7].map(loadSprite)
 /** Half the width of a picture against the radius of the body in it. */
-const SPRITE_REACH = 128 / 80
+const SPRITE_REACH = 128 / 78
 
 type Ctx = CanvasRenderingContext2D
 

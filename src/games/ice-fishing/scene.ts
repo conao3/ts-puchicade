@@ -4,6 +4,8 @@ import { GOLD, drawSparkle, drawSpikeGauge, drawStreakGauge } from "../shared/ma
 import { loadSprite } from "../shared/sprites.ts"
 import { WIDTH } from "../shared/view.ts"
 import type { Vec, View } from "../shared/view.ts"
+import bgSeaUrl from "./bg-sea.webp"
+import bgSkyUrl from "./bg-sky.webp"
 import { drawFish } from "./fish.ts"
 import {
   CURRENT_BAND,
@@ -29,9 +31,11 @@ type Ctx = CanvasRenderingContext2D
 type Span = { left: number; right: number; bottom: number }
 
 const anglerSprite = loadSprite(anglerUrl)
+const skyBackdrop = loadSprite(bgSkyUrl)
+const seaBackdrop = loadSprite(bgSeaUrl)
 const ANGLER_PX = 96
 /** The end of the rod in the picture, from its top left corner. */
-const ROD_TIP = { x: 241.1 / 256, y: 63.9 / 256 }
+const ROD_TIP = { x: 230.5 / 256, y: 54.5 / 256 }
 /** The middle of the angler. The picture ends before the widest hole begins. */
 const ANGLER_X = HOLE_X - girthOf(6) / 2 - 52
 const ANGLER_FOOT = ICE_TOP + 5
@@ -41,47 +45,75 @@ const JAMS = "#ff9d4d"
 
 function drawWater(ctx: Ctx, game: Fishing, span: Span, time: number): void {
   const width = span.right - span.left
+  const waterHeight = span.bottom - ICE_TOP
   const water = ctx.createLinearGradient(0, ICE_TOP, 0, game.seaFloor)
   water.addColorStop(0, "#4fd0ee")
   water.addColorStop(0.45, "#1d8bcd")
   water.addColorStop(1, "#143f86")
   ctx.fillStyle = water
-  ctx.fillRect(span.left, ICE_TOP, width, span.bottom - ICE_TOP)
+  ctx.fillRect(span.left, ICE_TOP, width, waterHeight)
+
+  const sea = seaBackdrop()
+  if (sea) {
+    const seaHeight = Math.max(game.seaFloor - ICE_BOTTOM + 24, span.bottom - ICE_BOTTOM + 8)
+    const scale = Math.max(width / sea.naturalWidth, seaHeight / sea.naturalHeight)
+    const drawW = sea.naturalWidth * scale
+    const drawH = sea.naturalHeight * scale
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(span.left, ICE_TOP, width, waterHeight)
+    ctx.clip()
+    ctx.imageSmoothingQuality = "high"
+    // Anchor the seabed cleanly to span.bottom while caustics kiss the underside of the ice.
+    ctx.drawImage(sea, HOLE_X - drawW / 2, span.bottom - drawH, drawW, drawH)
+    ctx.restore()
+  }
+
   const half = holeWidth(game) / 2
-  ctx.fillStyle = "rgb(214 248 255 / 0.2)"
+  const beam = ctx.createLinearGradient(0, ICE_BOTTOM, 0, game.seaFloor)
+  beam.addColorStop(0, "rgb(214 250 255 / 0.26)")
+  beam.addColorStop(0.65, "rgb(180 240 255 / 0.08)")
+  beam.addColorStop(1, "rgb(180 240 255 / 0)")
+  ctx.fillStyle = beam
   ctx.beginPath()
   ctx.moveTo(HOLE_X - half, ICE_BOTTOM)
   ctx.lineTo(HOLE_X + half, ICE_BOTTOM)
-  ctx.lineTo(HOLE_X + half + 90, game.seaFloor)
-  ctx.lineTo(HOLE_X - half - 90, game.seaFloor)
+  ctx.lineTo(HOLE_X + half + 96, game.seaFloor)
+  ctx.lineTo(HOLE_X - half - 96, game.seaFloor)
   ctx.fill()
-  ctx.strokeStyle = "rgb(255 255 255 / 0.35)"
-  ctx.lineWidth = 1.5
+
+  ctx.strokeStyle = "rgb(255 255 255 / 0.32)"
+  ctx.fillStyle = "rgb(255 255 255 / 0.12)"
+  ctx.lineWidth = 1.4
   for (let index = 0; index < 16; index += 1) {
     const x = span.left + ((index * 0.618) % 1) * width + Math.sin(time + index) * 5
     const depth = game.seaFloor - ICE_BOTTOM - 20
     const y = game.seaFloor - ((time * (14 + (index % 5) * 5) + index * 67) % depth)
     ctx.beginPath()
     ctx.arc(x, y, 2 + (index % 4), 0, Math.PI * 2)
+    ctx.fill()
     ctx.stroke()
   }
-  ctx.fillStyle = "#f0d28a"
-  ctx.beginPath()
-  ctx.moveTo(span.left, span.bottom)
-  for (let x = span.left; x <= span.right + 24; x += 24) {
-    ctx.lineTo(x, game.seaFloor - 4 + Math.sin(x * 0.021) * 7)
-  }
-  ctx.lineTo(span.right + 24, span.bottom)
-  ctx.fill()
-  ctx.strokeStyle = "#1f9e78"
-  ctx.lineWidth = 6
-  ctx.lineCap = "round"
-  for (let x = span.left + 22; x < span.right; x += 74) {
-    const sway = Math.sin(time * 1.3 + x) * 7
+
+  if (!sea) {
+    ctx.fillStyle = "#f0d28a"
     ctx.beginPath()
-    ctx.moveTo(x, game.seaFloor)
-    ctx.quadraticCurveTo(x - sway, game.seaFloor - 22, x + sway, game.seaFloor - 34 - (x % 13))
-    ctx.stroke()
+    ctx.moveTo(span.left, span.bottom)
+    for (let x = span.left; x <= span.right + 24; x += 24) {
+      ctx.lineTo(x, game.seaFloor - 4 + Math.sin(x * 0.021) * 7)
+    }
+    ctx.lineTo(span.right + 24, span.bottom)
+    ctx.fill()
+    ctx.strokeStyle = "#1f9e78"
+    ctx.lineWidth = 6
+    ctx.lineCap = "round"
+    for (let x = span.left + 22; x < span.right; x += 74) {
+      const sway = Math.sin(time * 1.3 + x) * 7
+      ctx.beginPath()
+      ctx.moveTo(x, game.seaFloor)
+      ctx.quadraticCurveTo(x - sway, game.seaFloor - 22, x + sway, game.seaFloor - 34 - (x % 13))
+      ctx.stroke()
+    }
   }
 }
 
@@ -197,11 +229,30 @@ function drawGauges(ctx: Ctx, game: Fishing, time: number): void {
 }
 
 function drawSky(ctx: Ctx, span: Span, top: number): void {
+  const width = span.right - span.left
+  const height = ICE_TOP - top + 1
   const sky = ctx.createLinearGradient(0, top, 0, ICE_TOP)
   sky.addColorStop(0, "#ffb58a")
   sky.addColorStop(1, "#ffe6bd")
   ctx.fillStyle = sky
-  ctx.fillRect(span.left, top, span.right - span.left, ICE_TOP - top + 1)
+  ctx.fillRect(span.left, top, width, height)
+
+  const picture = skyBackdrop()
+  if (picture) {
+    const scale = Math.max(width / picture.naturalWidth, (height + 16) / picture.naturalHeight)
+    const drawW = picture.naturalWidth * scale
+    const drawH = picture.naturalHeight * scale
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(span.left, top, width, height)
+    ctx.clip()
+    ctx.imageSmoothingQuality = "high"
+    // Anchor the snowline directly to ICE_TOP so mountains rise behind the ice shelf.
+    ctx.drawImage(picture, HOLE_X - drawW / 2, ICE_TOP + 2 - drawH, drawW, drawH)
+    ctx.restore()
+    return
+  }
+
   ctx.fillStyle = "#ffffff"
   for (let x = Math.floor(span.left / 150) * 150; x < span.right; x += 150) {
     ctx.globalAlpha = 0.75
@@ -219,37 +270,70 @@ function drawSky(ctx: Ctx, span: Span, top: number): void {
 function drawIce(ctx: Ctx, game: Fishing, span: Span): void {
   const half = holeWidth(game) / 2
   const height = ICE_BOTTOM - ICE_TOP
+  const bodyGrad = ctx.createLinearGradient(0, ICE_TOP, 0, ICE_BOTTOM)
+  bodyGrad.addColorStop(0, "#ffffff")
+  bodyGrad.addColorStop(0.28, "#e6f9ff")
+  bodyGrad.addColorStop(0.75, "#9fdbf5")
+  bodyGrad.addColorStop(1, "#5caed6")
+
   for (const [x, width] of [
     [span.left - 10, HOLE_X - half - span.left + 10],
     [HOLE_X + half, span.right - HOLE_X - half + 10],
   ] as const) {
-    ctx.fillStyle = "#e9f9ff"
+    ctx.fillStyle = bodyGrad
     ctx.fillRect(x, ICE_TOP, width, height)
+    // Diagonal crystal sheen facets along the ice cross-section.
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(x, ICE_TOP, width, height)
+    ctx.clip()
+    ctx.fillStyle = "rgb(255 255 255 / 0.28)"
+    for (let sx = Math.floor(x / 56) * 56; sx < x + width; sx += 56) {
+      ctx.beginPath()
+      ctx.moveTo(sx, ICE_TOP)
+      ctx.lineTo(sx + 20, ICE_TOP)
+      ctx.lineTo(sx + 8, ICE_BOTTOM)
+      ctx.lineTo(sx - 12, ICE_BOTTOM)
+      ctx.closePath()
+      ctx.fill()
+    }
+    ctx.restore()
+    // Crisp snow crust on top and glacial shadow rim underneath.
     ctx.fillStyle = "#ffffff"
-    ctx.fillRect(x, ICE_TOP, width, 7)
-    ctx.fillStyle = "#a9def5"
-    ctx.fillRect(x, ICE_BOTTOM - 6, width, 6)
+    ctx.fillRect(x, ICE_TOP, width, 5)
+    ctx.fillStyle = "rgb(24 78 124 / 0.32)"
+    ctx.fillRect(x, ICE_BOTTOM - 2, width, 2)
   }
-  ctx.strokeStyle = "#6fbfe3"
-  ctx.lineWidth = 2
+
   ctx.lineJoin = "round"
   for (let index = 0; index < Math.min(8, game.cracks * 2); index += 1) {
     const side = index % 2 === 0 ? -1 : 1
     const x = HOLE_X + side * (half + 4 + index * 9)
-    ctx.beginPath()
-    ctx.moveTo(x, ICE_TOP + 3)
-    ctx.lineTo(x + side * 7, ICE_TOP + 10)
-    ctx.lineTo(x + side * 2, ICE_TOP + 15)
-    ctx.lineTo(x + side * 9, ICE_BOTTOM - 3)
-    ctx.stroke()
+    const trace = (dx: number) => {
+      ctx.beginPath()
+      ctx.moveTo(x + dx, ICE_TOP + 3)
+      ctx.lineTo(x + dx + side * 7, ICE_TOP + 10)
+      ctx.lineTo(x + dx + side * 2, ICE_TOP + 15)
+      ctx.lineTo(x + dx + side * 9, ICE_BOTTOM - 3)
+      ctx.stroke()
+    }
+    ctx.strokeStyle = "rgb(255 255 255 / 0.8)"
+    ctx.lineWidth = 2.6
+    trace(1.2)
+    ctx.strokeStyle = "#3f96c7"
+    ctx.lineWidth = 1.8
+    trace(0)
   }
   const fits = game.hook.stage <= game.hole
   const active = game.hook.phase !== "ready"
   ctx.fillStyle = active ? (fits ? FITS : JAMS) : "#ffffff"
+  ctx.strokeStyle = INK
+  ctx.lineWidth = 1.6
   for (const side of [-1, 1]) {
     ctx.beginPath()
     ctx.roundRect(HOLE_X + side * (half + 2.5) - 2.5, ICE_TOP - 5, 5, height + 10, 2.5)
     ctx.fill()
+    ctx.stroke()
   }
 }
 

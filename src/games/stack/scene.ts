@@ -1,6 +1,7 @@
 import { INK, drawFx } from "../shared/fx.ts"
 import type { Fx } from "../shared/fx.ts"
 import { GOLD, drawSparkle, drawSpikeGauge, drawStreakGauge } from "../shared/marks.ts"
+import type { Sprite } from "../shared/sprites.ts"
 import { WIDTH } from "../shared/view.ts"
 import type { Vec, View } from "../shared/view.ts"
 import { drawCreature } from "./creature.ts"
@@ -11,7 +12,9 @@ import type { Body, World } from "./world.ts"
 type Ctx = CanvasRenderingContext2D
 type Wobble = { power: number; age: number; vy: number }
 
-export type Theme = Record<"sky" | "deep" | "blob" | "inside" | "low" | "wall", string>
+export type Theme = Record<"sky" | "deep" | "blob" | "inside" | "low" | "wall", string> & {
+  backdrop?: Sprite
+}
 /** Draw on top of one creature. x includes its shake. */
 export type DrawOver = (body: Body, x: number) => void
 
@@ -42,13 +45,21 @@ function drawBackdrop(ctx: Ctx, view: View, theme: Theme, time: number): void {
   sky.addColorStop(1, theme.deep)
   ctx.fillStyle = sky
   ctx.fillRect(0, 0, view.width, view.height)
+  const picture = theme.backdrop?.()
+  if (picture) {
+    const scale = Math.max(view.width / picture.naturalWidth, view.height / picture.naturalHeight)
+    const width = picture.naturalWidth * scale
+    const height = picture.naturalHeight * scale
+    ctx.imageSmoothingQuality = "high"
+    ctx.drawImage(picture, (view.width - width) / 2, (view.height - height) / 2, width, height)
+  }
   ctx.fillStyle = theme.blob
-  ctx.globalAlpha = 0.45
+  ctx.globalAlpha = picture ? 0.22 : 0.45
   for (let index = 0; index < 9; index += 1) {
     const x = ((index * 0.137 + 0.04) % 1) * view.width
     const y = ((index * 0.391 + 0.2) % 1) * view.height + Math.sin(time * 0.5 + index) * 10
     ctx.beginPath()
-    ctx.arc(x, y, 26 + ((index * 37) % 60), 0, Math.PI * 2)
+    ctx.arc(x, y, picture ? 6 + ((index * 19) % 16) : 26 + ((index * 37) % 60), 0, Math.PI * 2)
     ctx.fill()
   }
   ctx.globalAlpha = 1
@@ -63,13 +74,45 @@ function traceVessel(ctx: Ctx, points: readonly Vec[]): void {
 
 function drawVessel(ctx: Ctx, world: World, theme: Theme): void {
   const { outline, floorY } = world.vessel
+  // Soft drop shadow grounding the crystal vessel against the backdrop.
+  ctx.save()
+  ctx.translate(0, 8)
+  traceVessel(ctx, outline)
+  ctx.closePath()
+  ctx.fillStyle = "rgb(14 8 34 / 0.24)"
+  ctx.fill()
+  ctx.restore()
+
   const fill = ctx.createLinearGradient(0, 0, 0, floorY)
   fill.addColorStop(0, theme.inside)
   fill.addColorStop(1, theme.low)
+  ctx.save()
   traceVessel(ctx, outline)
   ctx.closePath()
+  ctx.globalAlpha = 0.92
   ctx.fillStyle = fill
   ctx.fill()
+  ctx.globalAlpha = 1
+  ctx.clip()
+
+  // Subtle crystal glass interior depth and specular vertical sheen bands.
+  const sheen = ctx.createLinearGradient(0, 0, WIDTH, 0)
+  sheen.addColorStop(0, "rgb(255 255 255 / 0.16)")
+  sheen.addColorStop(0.09, "rgb(255 255 255 / 0.04)")
+  sheen.addColorStop(0.16, "rgb(255 255 255 / 0)")
+  sheen.addColorStop(0.84, "rgb(255 255 255 / 0)")
+  sheen.addColorStop(0.92, "rgb(255 255 255 / 0.06)")
+  sheen.addColorStop(1, "rgb(255 255 255 / 0.14)")
+  ctx.fillStyle = sheen
+  ctx.fillRect(0, 0, WIDTH, floorY)
+
+  const lip = ctx.createLinearGradient(0, 0, 0, 48)
+  lip.addColorStop(0, "rgb(255 255 255 / 0.12)")
+  lip.addColorStop(1, "rgb(255 255 255 / 0)")
+  ctx.fillStyle = lip
+  ctx.fillRect(0, 0, WIDTH, 48)
+  ctx.restore()
+
   ctx.lineJoin = "round"
   ctx.lineCap = "round"
   const walls = outline.map(({ x, y }) => ({
@@ -89,8 +132,8 @@ function drawVessel(ctx: Ctx, world: World, theme: Theme): void {
     y: y === 0 ? y : y - GLASS_INSET,
   }))
   traceVessel(ctx, shine)
-  ctx.strokeStyle = "rgb(255 255 255 / 0.55)"
-  ctx.lineWidth = 1.8
+  ctx.strokeStyle = "rgb(255 255 255 / 0.65)"
+  ctx.lineWidth = 2
   ctx.stroke()
 }
 

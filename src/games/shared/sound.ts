@@ -1,13 +1,30 @@
 import { Store } from "@tanstack/store"
 import { browserStorage, openSoundChoice } from "../../cabinet/records.ts"
+import bonk from "./sfx/sfx-bonk.mp3"
 import burst from "./sfx/sfx-burst.mp3"
 import catchUrl from "./sfx/sfx-catch.mp3"
 import cork from "./sfx/sfx-cork.mp3"
 import crack from "./sfx/sfx-crack.mp3"
+import fever from "./sfx/sfx-fever.mp3"
 import merge from "./sfx/sfx-merge.mp3"
+import perfect from "./sfx/sfx-perfect.mp3"
 import slash from "./sfx/sfx-slash.mp3"
+import snap from "./sfx/sfx-snap.mp3"
+import treasure from "./sfx/sfx-treasure.mp3"
 
-const CLIPS = { slash, merge, burst, crack, catch: catchUrl, cork }
+const CLIPS = {
+  slash,
+  merge,
+  burst,
+  crack,
+  catch: catchUrl,
+  cork,
+  fever,
+  perfect,
+  treasure,
+  snap,
+  bonk,
+}
 type Clip = keyof typeof CLIPS
 
 /** A sound that is ready later than this no longer fits what is on the screen. */
@@ -72,13 +89,8 @@ export function unlockSound(): void {
 
 const rateOf = (semitones: number): number => 2 ** (semitones / 12)
 
-/** Play a clip once per rate. The gap turns a chord into a quick run of notes. */
-async function play(
-  clip: Clip,
-  rates: number | readonly number[],
-  volume: number,
-  gap = 0,
-): Promise<void> {
+/** Play a clip once. */
+async function play(clip: Clip, playbackRate: number, volume: number): Promise<void> {
   const loading = buffers.get(clip)
   if (!mixer || !loading || mutedStore.state) return
   const { context, out } = mixer
@@ -87,15 +99,11 @@ async function play(
     const [buffer] = await Promise.all([loading, context.resume()])
     if (performance.now() - asked > LATE_MS || mutedStore.state) return
     const now = context.currentTime
-    // A run of notes and a single note of the same clip may sound together.
-    const sound = typeof rates === "number" ? clip : `${clip} run`
-    if (now - (lastStart.get(sound) ?? -1) < REPEAT_S) return
-    lastStart.set(sound, now)
-    for (const [index, playbackRate] of [rates].flat().entries()) {
-      const source = new AudioBufferSourceNode(context, { buffer, playbackRate })
-      source.connect(new GainNode(context, { gain: volume })).connect(out)
-      source.start(now + index * gap)
-    }
+    if (now - (lastStart.get(clip) ?? -1) < REPEAT_S) return
+    lastStart.set(clip, now)
+    const source = new AudioBufferSourceNode(context, { buffer, playbackRate })
+    source.connect(new GainNode(context, { gain: volume })).connect(out)
+    source.start(now)
   } catch {
     // The clip did not load, or the browser stopped the audio.
   }
@@ -111,22 +119,31 @@ export function playMerge(chain: number): void {
 
 export const playBurst = (): void => void play("burst", 1, 0.72)
 
-/** A bright chord for good timing. */
-export const playPerfect = (): void => void play("merge", [12, 16, 19].map(rateOf), 0.34, 0.035)
+/** A sparkling bell chime for good timing. */
+export const playPerfect = (): void => void play("perfect", 1, 0.62)
 
-/** A rising fanfare for a power spike or a treasure. */
-export const playFever = (): void => void play("catch", [0, 4, 7, 12].map(rateOf), 0.4, 0.075)
+/** A rising arcade fanfare for a fever or frenzy. */
+export const playFever = (): void => void play("fever", 1, 0.65)
 
-const CORK = { pull: [1, 0.6], drop: [0.78, 0.48], nudge: [1.28, 0.3] } as const
+/** A glittering jackpot chime for star merges and treasure fish. */
+export const playTreasure = (): void => void play("treasure", 1, 0.68)
+
+const CORK = { pull: [1, 0.65], drop: [0.8, 0.5], nudge: [1.22, 0.36] } as const
 export function playCork(mode: keyof typeof CORK): void {
   const [rate, volume] = CORK[mode]
   void play("cork", rate, volume)
 }
 
-export const playCrack = (snapped = false): void => void play("crack", snapped ? 0.72 : 1, 0.68)
+/** A playful hollow knock for bonks, bumps, and blocked moves. */
+export const playBonk = (heavy = false): void => void play("bonk", heavy ? 0.85 : 1.08, 0.55)
+
+export const playCrack = (): void => void play("crack", 1, 0.7)
+
+/** A taut line twang when the fishing line snaps. */
+export const playSnap = (): void => void play("snap", 1, 0.68)
 
 /** Bigger fish sound higher, and the biggest ones also boom. */
 export function playCatch(stage: number): void {
   void play("catch", 0.94 + stage * 0.03, 0.65)
-  if (stage >= 5) void play("burst", 1, 0.38)
+  if (stage >= 5) void play("burst", 1, 0.42)
 }

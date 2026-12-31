@@ -2,12 +2,14 @@ import { MERGE_FREEZE_S, SKY_Y, jolt, popup, ring, scatter, streak } from "../sh
 import type { Fx } from "../shared/fx.ts"
 import { GOLD } from "../shared/marks.ts"
 import {
+  playBonk,
   playBurst,
   playCork,
   playFever,
   playMerge,
   playPerfect,
   playSlash,
+  playTreasure,
 } from "../shared/sound.ts"
 import { WIDTH } from "../shared/view.ts"
 import { STAGE_COLORS, colorOf } from "./creature.ts"
@@ -30,12 +32,16 @@ type Merge = Extract<WorldEvent, { kind: "merge" }>
 function feedBonus(fx: Fx, event: Merge, words: StackWords): void {
   const { x, y, r } = event
   if (event.risk) scatter(fx, event, 18, 300, HOT)
-  if (event.direct || event.star) {
+  if (event.star) {
+    playTreasure()
+    fx.flash = Math.max(fx.flash, 0.38)
+    ring(fx, event, r, r * 2.4, GOLD)
+    scatter(fx, { x, y: y - r }, 44, 340, SHOWER, { pull: 620 })
+  } else if (event.direct) {
     playPerfect()
     fx.flash = Math.max(fx.flash, 0.35)
     ring(fx, event, r, r * 2.4, GOLD)
   }
-  if (event.star) scatter(fx, { x, y: y - r }, 44, 340, SHOWER, { pull: 620 })
   const [word, color] = event.star
     ? [words.star, GOLD]
     : event.direct
@@ -107,16 +113,16 @@ export function feedWorld(fx: Fx, events: readonly WorldEvent[], words: StackWor
         scatter(fx, event, 8, 130, ["#ffffff"])
         break
       case "heavy":
-        playCork("nudge")
+        playBonk(true)
         jolt(fx, 3)
         ring(fx, { x, y: y + r * 0.7 }, r * 0.5, r * 1.2, "#b9aee0", 0.25)
         break
       case "tiny":
-        playCork("nudge")
+        playBonk(false)
         ring(fx, event, r, r * 1.6, "#ffffff", 0.22)
         break
       case "dry":
-        playCork("nudge")
+        playBonk(false)
         jolt(fx, 2.5)
         ring(fx, event, r * 0.7, r * 1.25, "#ff7a7a", 0.22)
         break

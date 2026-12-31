@@ -1,11 +1,13 @@
 import { INK } from "../shared/fx.ts"
 import type { Fx } from "../shared/fx.ts"
 import { GOLD } from "../shared/marks.ts"
+import { loadSprite } from "../shared/sprites.ts"
 import type { View } from "../shared/view.ts"
 import { drawCreature } from "../stack/creature.ts"
 import { drawHalo, drawInviteRing, drawStackScene } from "../stack/scene.ts"
 import type { DrawOver, Theme } from "../stack/scene.ts"
 import { SPAWN_Y, clampX, radiusOf } from "../stack/world.ts"
+import bgUrl from "./bg.webp"
 import { PLUG_KEY_ID, POCKET, PULL_MAX_STAGE, canPull, dropMatch, keyCorks } from "./rules.ts"
 import type { Plug } from "./rules.ts"
 
@@ -21,6 +23,7 @@ const THEME: Theme = {
   inside: "#143f4d",
   low: "#0c2733",
   wall: "#fff6e3",
+  backdrop: loadSprite(bgUrl),
 }
 
 type CorkScene = {
