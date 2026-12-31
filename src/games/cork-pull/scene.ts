@@ -159,7 +159,7 @@ function drawLift(ctx: Ctx, body: Body, x: number, ready: boolean, time: number)
   drawSparkle(ctx, at, 5 * Math.sin(lift * Math.PI), 0, color)
 }
 
-/** The mark of a cork: golden breath, an arrow up and sparkles that circle it. */
+/** The mark of a cork: golden breath and sparkles that circle it. */
 function drawKey(ctx: Ctx, body: Body, time: number): void {
   const breath = 0.5 + Math.sin(time * 5) * 0.5
   additive(ctx, () => drawAura(ctx, body, body.r, 10 + breath * 9, GOLD, 0.45 + breath * 0.25))
@@ -170,8 +170,6 @@ function drawKey(ctx: Ctx, body: Body, time: number): void {
     const at = { x: body.x + Math.cos(angle) * reach, y: body.y + Math.sin(angle) * reach }
     drawSparkle(ctx, at, 6 + Math.sin(time * 6 + index * 2) * 1.5, time, "#fff3b0")
   }
-  const tip = { x: body.x, y: body.y - body.r - 17 - breath * 4 }
-  drawChevron(ctx, tip, -Math.PI / 2, 15, GOLD)
 }
 
 /** The pulled creature flies along a curve, with a tail of light. */

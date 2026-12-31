@@ -149,7 +149,7 @@ export const GAMES: readonly GameEntry[] = [
           "同じ大きさの 2 匹が触れると合体して大きくなります。赤い点線より上に 2.5 秒とどまると終了です。",
         ],
         tips: [
-          "金色に輝いて上向きの矢印が出ているスライムは、同じ大きさの 2 匹を隔てる栓です。抜くと周りが吸い寄せられ、その 2 匹が合体しやすくなります。",
+          "金色に輝いているスライムは、同じ大きさの 2 匹を隔てる栓です。抜くと周りが吸い寄せられ、その 2 匹が合体しやすくなります。",
           "ふだん抜けるのは小さい 2 種類だけです。大きいスライムは、支えを抜いて転がします。",
           "手元に入るのは 1 匹だけです。落とす列が金色になる位置で落とし、すぐに合体させると得点が 1.5 倍になります。",
           "抜いた勢いで 2 連鎖以上させると、手元のスライムがスターに変わります。落としてすぐに合体させれば、スターの 3 倍と 1.5 倍が重なります。",
@@ -170,7 +170,7 @@ export const GAMES: readonly GameEntry[] = [
           "Two slimes of the same size merge into a bigger one when they touch. The game ends when one stays above the red dashed line for 2.5 seconds.",
         ],
         tips: [
-          "A slime with a golden glow and an arrow pointing up is a cork that keeps two of the same size apart. Pull it, and the pile is sucked in and pushes the pair together.",
+          "A slime with a golden glow is a cork that keeps two of the same size apart. Pull it, and the pile is sucked in and pushes the pair together.",
           "Normally only the two smallest sizes can be pulled. Move bigger slimes by taking away what holds them.",
           "The pocket holds one slime. Drop it where the column turns gold, and a quick merge scores 1.5 times as much.",
           "If your pull sets off a chain of 2 or more, the slime in the pocket turns into a star. Drop it on a match right away to score 3 times as much for the star and 1.5 times on top.",
