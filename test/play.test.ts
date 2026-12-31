@@ -212,13 +212,19 @@ function fakeGame() {
     },
   }
   const starts = vi.fn()
-  const machine = createMachine("fake", START, "ja", starts)
+  const finishes = vi.fn()
+  const aborts = vi.fn()
+  const machine = createMachine("fake", START, "ja", {
+    onStart: starts,
+    onFinish: finishes,
+    onAbort: aborts,
+  })
   machine.attach(module)
   calls.length = 0
   const end = () => {
     over = true
   }
-  return { machine, calls, end, starts }
+  return { machine, module, calls, end, starts, finishes, aborts }
 }
 
 describe("machine", () => {
@@ -308,6 +314,58 @@ describe("machine", () => {
     machine.key("a", true)
     machine.pointerDown(1, at, false)
     expect(starts).toHaveBeenCalledTimes(2)
+  })
+
+  const frames = (machine: ReturnType<typeof fakeGame>["machine"], count: number) => {
+    for (let frame = 0; frame < count; frame += 1) machine.frame(ctx, 0.04, false)
+  }
+
+  it("measures only the time in which a run is played", () => {
+    const { machine, end, finishes } = fakeGame()
+    frames(machine, 50)
+    expect(machine.activeMs()).toBe(0)
+    machine.key("a", true)
+    frames(machine, 25)
+    expect(machine.activeMs()).toBe(1000)
+    // The first frame after a hidden page is long, and counts as one frame.
+    machine.frame(ctx, 60, false)
+    expect(machine.activeMs()).toBe(1050)
+    end()
+    frames(machine, 50)
+    expect(finishes.mock.calls).toEqual([[{ score: 0, stage: 1, durationMs: 1090 }]])
+    machine.restart()
+    expect(machine.activeMs()).toBe(0)
+  })
+
+  it("tells once how a run ended", () => {
+    const { machine, module, end, finishes, aborts } = fakeGame()
+    machine.pointerDown(1, at, false)
+    frames(machine, 5)
+    machine.restart()
+    expect(aborts.mock.calls).toEqual([[{ durationMs: 200, reason: "restart" }]])
+    machine.pointerDown(1, at, false)
+    machine.detach()
+    machine.detach()
+    machine.attach(module)
+    expect(aborts.mock.calls.slice(1)).toEqual([[{ durationMs: 0, reason: "detach" }]])
+    expect(finishes).not.toHaveBeenCalled()
+    machine.pointerDown(1, at, false)
+    end()
+    frames(machine, 1)
+    machine.restart()
+    machine.detach()
+    expect(finishes).toHaveBeenCalledTimes(1)
+    expect(aborts).toHaveBeenCalledTimes(2)
+  })
+
+  it("tells nothing about a run that nobody touched", () => {
+    const { machine, end, starts, finishes, aborts } = fakeGame()
+    machine.restart()
+    end()
+    frames(machine, 5)
+    machine.restart()
+    machine.detach()
+    for (const event of [starts, finishes, aborts]) expect(event).not.toHaveBeenCalled()
   })
 
   it("saves a run that is left early, but not one that nobody played", () => {

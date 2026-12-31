@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react"
 import type { PointerEvent, RefObject } from "react"
-import { recordPlay } from "../api/client.ts"
+import { reportPlays } from "../api/client.ts"
 import type { GameEntry } from "../games/registry.ts"
 import { loadPlay } from "../games/modules.ts"
 import { unlockSound } from "../games/shared/sound.ts"
+import { DESKTOP_QUERY } from "../site.ts"
 import type { Lang } from "../site.ts"
 import { createMachine } from "./machine.ts"
 import type { Machine } from "./machine.ts"
 import type { PlayModule } from "./play.ts"
+import { createRunTelemetry } from "./telemetry.ts"
+import type { RunTelemetry } from "./telemetry.ts"
 
 const MAX_PIXEL_RATIO = 2
 
@@ -132,15 +135,43 @@ function runOn(
   }
 }
 
+/** The last moments in which a page that goes away can still send something. */
+function reportOnHide(machine: Machine, telemetry: RunTelemetry): () => void {
+  const onPageHide = () => telemetry.onHide(machine.activeMs())
+  const onVisibilityChange = () => {
+    if (document.visibilityState === "hidden") onPageHide()
+  }
+  document.addEventListener("visibilitychange", onVisibilityChange)
+  window.addEventListener("pagehide", onPageHide)
+  return () => {
+    document.removeEventListener("visibilitychange", onVisibilityChange)
+    window.removeEventListener("pagehide", onPageHide)
+  }
+}
+
 export function useCabinet(
   game: GameEntry,
   lang: Lang,
   paused = false,
-): { machine: Machine; module: PlayModule | null; canvas: RefObject<HTMLCanvasElement | null> } {
+): {
+  machine: Machine
+  telemetry: RunTelemetry
+  module: PlayModule | null
+  canvas: RefObject<HTMLCanvasElement | null>
+} {
   const canvas = useRef<HTMLCanvasElement>(null)
   const pausedRef = useRef(paused)
   const setPausedRef = useRef<(paused: boolean) => void>(() => {})
   const [module, setModule] = useState<PlayModule | null>(null)
+  const langRef = useRef(lang)
+  const [telemetry] = useState(() =>
+    createRunTelemetry({
+      slug: game.slug,
+      lang: () => langRef.current,
+      device: () => (window.matchMedia(DESKTOP_QUERY).matches ? "desktop" : "mobile"),
+      send: (batch) => void reportPlays(batch),
+    }),
+  )
   const [machine] = useState(() =>
     createMachine(
       game.slug,
@@ -154,11 +185,14 @@ export function useCabinet(
         over: false,
       },
       lang,
-      () => void recordPlay(game.slug),
+      telemetry,
     ),
   )
 
-  useEffect(() => machine.setLang(lang), [machine, lang])
+  useEffect(() => {
+    langRef.current = lang
+    machine.setLang(lang)
+  }, [machine, lang])
 
   useEffect(() => {
     pausedRef.current = paused
@@ -176,13 +210,16 @@ export function useCabinet(
       stop = controls.stop
       machine.attach(loaded)
     })
+    const stopReports = reportOnHide(machine, telemetry)
     return () => {
       live = false
       stop()
+      stopReports()
       setPausedRef.current = () => {}
       machine.detach()
+      telemetry.flush()
     }
-  }, [game.slug, machine])
+  }, [game.slug, machine, telemetry])
 
-  return { machine, module, canvas }
+  return { machine, telemetry, module, canvas }
 }

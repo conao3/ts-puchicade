@@ -11,6 +11,7 @@ import {
 } from "./schema.ts"
 import type {
   LeaderboardEntry,
+  PlayRequest,
   Slug,
   StatsResponse,
   SubmitScoreRequest,
@@ -47,8 +48,10 @@ export const playerProfile = () => (profile ??= openPlayerProfile(browserStorage
 
 type Schema<T> = { parse: (value: unknown) => T }
 
+const urlOf = (path: string): string => `${PAGE_BASE}api/${path}`
+
 const request = (path: string, init: RequestInit = {}): Promise<Response> =>
-  fetch(`${PAGE_BASE}api/${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS), ...init })
+  fetch(urlOf(path), { signal: AbortSignal.timeout(TIMEOUT_MS), ...init })
 
 async function read<T>(path: string, schema: Schema<T>): Promise<T> {
   const response = await request(path)
@@ -56,16 +59,27 @@ async function read<T>(path: string, schema: Schema<T>): Promise<T> {
   return schema.parse(await response.json())
 }
 
-const post = (path: string, body: object, init: RequestInit = {}): Promise<Response> =>
-  request(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    ...init,
-  })
+const postInit = (body: object): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+})
 
-/** The pages work without the API, so a failure only leaves the counts out. */
+/** The last report. It never rejects. */
+let reporting: Promise<void> = Promise.resolve()
+
+/**
+ * The pages work without the API, so a failure only leaves the counts out. The
+ * report of a game that was just left comes first, so that its plays are in the
+ * answer. A report has no time limit of its own, so the wait for it has one.
+ */
 export async function fetchStats(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, TIMEOUT_MS)
+  })
+  await Promise.race([reporting, limit])
+  clearTimeout(timer)
   try {
     const stats = await read("stats", StatsResponseSchema)
     liveStore.setState((live) => ({ ...live, stats }))
@@ -74,16 +88,23 @@ export async function fetchStats(): Promise<void> {
   }
 }
 
-/** Count one run. */
-export async function recordPlay(slug: Slug): Promise<void> {
+/** A time limit would also end a report that outlives its page, so there is none. */
+async function sendPlays(batch: PlayRequest): Promise<void> {
+  const { slug } = batch
   try {
-    const response = await post("plays", { slug }, { keepalive: true })
+    const response = await fetch(urlOf("plays"), { ...postInit(batch), keepalive: true })
     if (!response.ok) return
     const { plays } = PlayResponseSchema.parse(await response.json())
     liveStore.setState((live) => ({ ...live, plays: withPlays(live, slug, plays) }))
   } catch {
     // The game goes on without the count.
   }
+}
+
+/** Add the runs of a page to the statistics. */
+export function reportPlays(batch: PlayRequest): Promise<void> {
+  reporting = sendPlays(batch)
+  return reporting
 }
 
 /** A ranking that was asked for before a submission is older than its answer. */
@@ -128,7 +149,7 @@ export async function submitScore(run: SubmitScoreRequest): Promise<SubmitResult
   if (!isPlayerName(name)) return { ok: false, error: "invalid_name" }
   let response: Response
   try {
-    response = await post("leaderboard", { ...run, name })
+    response = await request("leaderboard", postInit({ ...run, name }))
   } catch {
     return { ok: false, error: "network" }
   }

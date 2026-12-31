@@ -161,8 +161,11 @@ function call(method: string, params: object = {}, sessionId?: string): Promise<
 const base64 = (text: string) => Buffer.from(text).toString("base64")
 
 /** Answer the API with the real Worker code and an own database, and load nothing from the ad network. */
-async function answer(db: ReturnType<typeof memoryD1>, request: Reply) {
+async function answer(db: ReturnType<typeof memoryD1>, reports: Reply[], request: Reply) {
   const { pathname, search } = new URL(request.url)
+  if (request.method === "POST" && pathname.endsWith("/api/plays")) {
+    reports.push(JSON.parse(request.postData))
+  }
   if (pathname.endsWith("/adsbygoogle.js")) {
     const headers = { "Content-Type": "text/javascript", "Access-Control-Allow-Origin": "*" }
     return {
@@ -193,11 +196,13 @@ async function openPage(size: Size, before = "", seed = SEED) {
   const { sessionId } = await call("Target.attachToTarget", { targetId, flatten: true })
   const send = (method: string, params: object = {}) => call(method, params, sessionId)
   const problems: string[] = []
+  /** The body of every report of plays. */
+  const reports: Reply[] = []
   let closed = false
   listeners.set(sessionId, ({ method, params }) => {
     if (method === "Fetch.requestPaused") {
       // The page may be gone before its last answer.
-      answer(db, params.request)
+      answer(db, reports, params.request)
         .then((reply) => send("Fetch.fulfillRequest", { requestId: params.requestId, ...reply }))
         .catch((error: unknown) => {
           if (!closed) problems.push(String(error))
@@ -265,6 +270,7 @@ async function openPage(size: Size, before = "", seed = SEED) {
   return {
     db,
     problems,
+    reports,
     run,
     until,
     pointer,
@@ -297,6 +303,21 @@ async function openPage(size: Size, before = "", seed = SEED) {
 }
 
 type Page = Awaited<ReturnType<typeof openPage>>
+
+const rowsOf = ({ db }: Page, table: string): Reply[] =>
+  db.sqlite
+    .prepare(`SELECT * FROM ${table} ORDER BY slug`)
+    .all()
+    .map((row) => ({ ...row }))
+
+/** The answer reaches the database a little after the page asks. */
+async function untilReports(page: Page, count: number, what: string) {
+  const end = performance.now() + 3000
+  while (page.reports.length < count && performance.now() < end) await sleep(20)
+  // One report too many would come right after.
+  await sleep(100)
+  assert.equal(page.reports.length, count, `${what}: ${JSON.stringify(page.reports)}`)
+}
 
 const SCORE = `Number(document.querySelector(".score").lastChild.data.replaceAll(",", ""))`
 const HINT = `document.querySelector(".hint").textContent`
@@ -508,6 +529,13 @@ async function checkGames(size: Size): Promise<string> {
         await page.shot(`${slug}-full`, true)
       }
     }
+    // Every game was restarted once in the middle of a run, and then left by loading another page.
+    await untilReports(page, 3, `${size.name} reports once for each game`)
+    const device = size.touch ? { mobile_plays: 1 } : { desktop_plays: 1 }
+    for (const row of rowsOf(page, "daily_stats")) {
+      assert.partialDeepStrictEqual(row, { plays: 1, completed: 0, retries: 1, ...device })
+      assert.ok(row.duration_ms > 0, `${row.slug} has a duration`)
+    }
     assert.deepEqual(page.problems, [])
   } finally {
     await page.close()
@@ -538,7 +566,13 @@ async function checkPortal(size: Size): Promise<string> {
     await page.click(".lang")
     await page.until(`document.documentElement.lang === "ja"`, "the language changes")
     assert.ok((await page.run(SCORE)) > 0, "the run goes on in the other language")
+    assert.deepEqual(page.reports, [], "a run in progress sends nothing")
     await page.click(".back")
+    await page.until(
+      `document.querySelector(".plays")?.textContent === "累計 1 回プレイ"`,
+      "the list counts the run that was just left",
+    )
+    await untilReports(page, 1, "leaving a run sends one report")
     await page.until(`document.querySelector(".best")`, "the best score is on the card")
     await page.run("history.go(-3)")
     await page.until(
@@ -657,6 +691,25 @@ async function checkReplay(size: Size): Promise<string> {
     await watchAd(page, "retry")
     await page.until(`!document.querySelector(".result")`, "the next run starts")
     assert.equal(await page.run("document.activeElement.className"), "stage")
+    await untilReports(page, 1, "an ad after a run that nobody touched")
+    assert.deepEqual(rowsOf(page, "play_stats"), [], "a run that nobody touched is not a play")
+    assert.partialDeepStrictEqual(rowsOf(page, "daily_stats"), [
+      { plays: 0, completed: 0, retries: 0, duration_ms: 0, ad_viewed: 1 },
+    ])
+
+    await playBlade(page, SHORT_SEED)
+    await page.until(`document.querySelector(".result")`, "the played run ends", 60_000)
+    const score = await page.run(SCORE)
+    await sleep(400)
+    assert.equal(page.reports.length, 1, "a run sends nothing before its result is left")
+    await page.click(".replay")
+    await page.until(`!document.querySelector(".result")`, "the run after it starts")
+    await untilReports(page, 2, "the replay button reports the run")
+    assert.partialDeepStrictEqual(rowsOf(page, "daily_stats"), [
+      { plays: 1, completed: 1, retries: 1, next_games: 0, score_sum: score, max_score: score },
+    ])
+    assert.partialDeepStrictEqual(rowsOf(page, "daily_stats"), [{ ad_viewed: 1, ad_skipped: 1 }])
+    assert.partialDeepStrictEqual(rowsOf(page, "daily_stage_stats"), [{ count: 1 }])
     assert.deepEqual(page.problems, [])
   } finally {
     await page.close()
@@ -747,7 +800,6 @@ async function checkRanking(size: Size): Promise<string> {
     await page.until(`${rows} === 20`, "the ranking is on the page")
     assert.equal(await page.run(plays), "累計 1,234,566 回プレイ", "a visit is not a play")
     await playBlade(page, SHORT_SEED)
-    await page.until(`${plays} === "累計 1,234,567 回プレイ"`, "the first press counts a play")
     await page.until(result, "the run ends", 60_000)
     const score = await page.run(SCORE)
     assert.ok(score > 0, "the run has a score")
@@ -840,12 +892,38 @@ async function checkRanking(size: Size): Promise<string> {
     await page.until(`${own}?.textContent.includes("rR r!")`, "the ranking shows the new name")
     assert.match(await page.run(`document.querySelector(".rank-saved").textContent`), /記録更新/)
 
+    assert.deepEqual(page.reports, [], "a run sends nothing before its result is left")
     await page.click(".next-game")
     await watchAd(page, "next-game")
     await page.until(
       `location.pathname.endsWith("/ice-fishing/") && ${PLAYING}`,
       "the next game opens after the ad",
     )
+    await untilReports(page, 1, "the run, the ad and the next game are one report")
+    const [day, ...otherDays] = rowsOf(page, "daily_stats")
+    assert.deepEqual(otherDays, [])
+    assert.partialDeepStrictEqual(day, {
+      slug: "split-blade",
+      plays: 1,
+      completed: 1,
+      retries: 0,
+      next_games: 1,
+      submissions: 2,
+      score_sum: score,
+      max_score: score,
+      mobile_plays: size.touch ? 1 : 0,
+      desktop_plays: size.touch ? 0 : 1,
+      ja_plays: 1,
+      en_plays: 0,
+      ad_viewed: 1,
+      ad_skipped: 0,
+      ad_timeout: 0,
+    })
+    assert.ok(day.duration_ms > 0, "the run has a duration")
+    const [stage, ...otherStages] = rowsOf(page, "daily_stage_stats")
+    assert.deepEqual(otherStages, [])
+    assert.partialDeepStrictEqual(stage, { slug: "split-blade", count: 1 })
+    assert.ok(stage.stage >= 1 && stage.stage <= 7, "the stage is one of the game")
     assert.equal(await page.run("scrollY"), 0)
     await page.until(`${plays} === "累計 999 回プレイ"`, "the next game has its own count")
     await page.until(`document.querySelector(".rank-note")`, "an empty ranking")

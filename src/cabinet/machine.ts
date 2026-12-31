@@ -16,15 +16,21 @@ export type Hud = Reading & {
 
 const newSeed = (): number => crypto.getRandomValues(new Uint32Array(1))[0]!
 
-/**
- * Runs one game after another, and connects them to the page. onPlayStart gets
- * the first press or key of every run, so a visit without play does not count.
- */
+/** What happens to a run. A run that nobody touches reports nothing. */
+export type RunEvents = {
+  /** The first press or key of a run. */
+  onStart?: () => void
+  onFinish?: (run: { score: number; stage: number; durationMs: number }) => void
+  /** The run was left before its end. */
+  onAbort?: (run: { durationMs: number; reason: "restart" | "detach" }) => void
+}
+
+/** Runs one game after another, and connects them to the page. */
 export function createMachine(
   slug: string,
   start: Reading,
   firstLang: Lang,
-  onPlayStart?: () => void,
+  { onStart, onFinish, onAbort }: RunEvents = {},
 ) {
   const hud = new Store<Hud>({ ...start, record: 0, prevRecord: 0 })
   const keys = new Set<string>()
@@ -36,6 +42,8 @@ export function createMachine(
   let record: ReturnType<typeof openRecord> | null = null
   let touched = false
   let counted = false
+  /** Time that the run was played. Before the first input and in a pause it stands still. */
+  let activeSeconds = 0
   let prevRecord = 0
 
   const publish = () => {
@@ -61,7 +69,15 @@ export function createMachine(
   const touch = () => {
     if (touched) return
     touched = true
-    onPlayStart?.()
+    onStart?.()
+  }
+
+  const activeMs = () => Math.round(activeSeconds * 1000)
+
+  const abort = (reason: "restart" | "detach") => {
+    if (touched && !hud.state.over) onAbort?.({ durationMs: activeMs(), reason })
+    touched = false
+    activeSeconds = 0
   }
 
   const cancel = () => {
@@ -73,7 +89,7 @@ export function createMachine(
   const restart = () => {
     commit()
     cancel()
-    touched = false
+    abort("restart")
     counted = false
     prevRecord = record?.current().bestScore ?? 0
     play = module?.open({ size, seed: newSeed(), lang: () => lang }) ?? null
@@ -90,9 +106,11 @@ export function createMachine(
     detach: () => {
       commit()
       cancel()
+      abort("detach")
       module = null
       play = null
     },
+    activeMs,
     commit,
     cancel,
     restart,
@@ -142,9 +160,12 @@ export function createMachine(
       const seconds = Math.min(MAX_FRAME_S, Math.max(0, elapsed))
       if (!hud.state.over) {
         play.step(seconds, { held: press !== null, keys })
-        if (play.read(lang).over) {
+        if (touched) activeSeconds += seconds
+        const { score, stage, over } = play.read(lang)
+        if (over) {
           cancel()
           commit()
+          if (touched) onFinish?.({ score, stage, durationMs: activeMs() })
         }
         publish()
       }

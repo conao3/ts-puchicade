@@ -158,18 +158,82 @@ async function getStats(db: D1Database): Promise<StatsResponse> {
   return { totalPlays, games: Object.fromEntries(games) }
 }
 
+/** The UTC day of the daily statistics. */
+const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10)
+
 async function postPlay(request: Request, db: D1Database, now: number): Promise<PlayResponse> {
-  const { slug } = await readBody(request, PlayRequestSchema)
-  const [, stats] = await db.batch([
+  const batch = await readBody(request, PlayRequestSchema)
+  const { slug, lang, device } = batch
+  const day = dayOf(now)
+  const stages = new Map<number, number>()
+  for (const { stage, count } of batch.stages) stages.set(stage, (stages.get(stage) ?? 0) + count)
+  const results = await db.batch([
+    ...(batch.plays > 0
+      ? [
+          db
+            .prepare(
+              `INSERT INTO play_stats (slug, plays, updated_at) VALUES (?, ?, ?)
+              ON CONFLICT(slug) DO UPDATE SET
+                plays = plays + excluded.plays,
+                updated_at = excluded.updated_at`,
+            )
+            .bind(slug, batch.plays, now),
+        ]
+      : []),
     db
       .prepare(
-        `INSERT INTO play_stats (slug, plays, updated_at) VALUES (?, 1, ?)
-        ON CONFLICT(slug) DO UPDATE SET plays = plays + 1, updated_at = excluded.updated_at`,
+        `INSERT INTO daily_stats
+          (day, slug, plays, completed, retries, next_games, duration_ms, score_sum, max_score,
+          mobile_plays, desktop_plays, ja_plays, en_plays, ad_viewed, ad_skipped, ad_timeout,
+          updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(day, slug) DO UPDATE SET
+          plays = plays + excluded.plays,
+          completed = completed + excluded.completed,
+          retries = retries + excluded.retries,
+          next_games = next_games + excluded.next_games,
+          duration_ms = duration_ms + excluded.duration_ms,
+          score_sum = score_sum + excluded.score_sum,
+          max_score = MAX(max_score, excluded.max_score),
+          mobile_plays = mobile_plays + excluded.mobile_plays,
+          desktop_plays = desktop_plays + excluded.desktop_plays,
+          ja_plays = ja_plays + excluded.ja_plays,
+          en_plays = en_plays + excluded.en_plays,
+          ad_viewed = ad_viewed + excluded.ad_viewed,
+          ad_skipped = ad_skipped + excluded.ad_skipped,
+          ad_timeout = ad_timeout + excluded.ad_timeout,
+          updated_at = excluded.updated_at`,
       )
-      .bind(slug, now),
+      .bind(
+        day,
+        slug,
+        batch.plays,
+        batch.completed,
+        batch.retries,
+        batch.nextGames,
+        batch.durationMs,
+        batch.scoreSum,
+        batch.maxScore,
+        device === "mobile" ? batch.plays : 0,
+        device === "desktop" ? batch.plays : 0,
+        lang === "ja" ? batch.plays : 0,
+        lang === "en" ? batch.plays : 0,
+        batch.adViewed,
+        batch.adSkipped,
+        batch.adTimeout,
+        now,
+      ),
+    ...[...stages].map(([stage, count]) =>
+      db
+        .prepare(
+          `INSERT INTO daily_stage_stats (day, slug, stage, count) VALUES (?, ?, ?, ?)
+          ON CONFLICT(day, slug, stage) DO UPDATE SET count = count + excluded.count`,
+        )
+        .bind(day, slug, stage, count),
+    ),
     allPlays(db),
   ])
-  const { plays, totalPlays } = playsOf(stats)
+  const { plays, totalPlays } = playsOf(results.at(-1))
   return { slug, plays: plays.get(slug) ?? 0, totalPlays }
 }
 
@@ -235,6 +299,14 @@ async function postScore(
     entryCount(db, slug),
     topRows(db, slug, LEADERBOARD_LIMIT_DEFAULT),
     selfRow(db, slug, playerId),
+    db
+      .prepare(
+        `INSERT INTO daily_stats (day, slug, submissions, updated_at) VALUES (?, ?, 1, ?)
+        ON CONFLICT(day, slug) DO UPDATE SET
+          submissions = submissions + 1,
+          updated_at = excluded.updated_at`,
+      )
+      .bind(dayOf(now), slug, now),
   ])
   const best = rowsOf(before)[0]
   const improved = !best || score > Number(best.score)

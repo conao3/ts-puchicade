@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
+import { PlayRequestSchema } from "../src/api/schema.ts"
 import { handleApiRequest } from "../src/worker.ts"
 import { memoryD1 } from "./d1.ts"
 
 const SLUG = "cork-pull"
 const PLAYER = "00000000-0000-4000-8000-000000000001"
+const PLAY = PlayRequestSchema.parse({ slug: SLUG })
 const RUN = { slug: SLUG, playerId: PLAYER, name: "Ada", score: 100, stage: 3 }
 
 type Send = (path: string, init?: RequestInit) => Promise<Response>
@@ -28,10 +30,10 @@ const broken: Send = () => Promise.resolve(new Response("<html>", { status: 501 
 
 describe("live counts and rankings", () => {
   it("shows a play and a submission at once", async () => {
-    const { fetchLeaderboard, liveStore, recordPlay, submitScore } = await load()
+    const { fetchLeaderboard, liveStore, reportPlays, submitScore } = await load()
     await fetchLeaderboard(SLUG, PLAYER)
     expect(liveStore.state.boards[SLUG]).toEqual({ totalEntries: 0, entries: [], self: null })
-    await recordPlay(SLUG)
+    await reportPlays(PLAY)
     expect(liveStore.state.plays[SLUG]).toBe(1)
     const result = await submitScore({ ...RUN, name: " Ada  L " })
     expect(result).toMatchObject({ ok: true, data: { improved: true, rank: 1 } })
@@ -43,14 +45,14 @@ describe("live counts and rankings", () => {
   })
 
   it("does not let a late answer hide a submission or lower a count", async () => {
-    const { fetchLeaderboard, liveStore, recordPlay, submitScore } = await load()
+    const { fetchLeaderboard, liveStore, reportPlays, submitScore } = await load()
     const old = await send(`/games/api/leaderboard?slug=${SLUG}&playerId=${PLAYER}`)
     const waiting: ((response: Response) => void)[] = []
     const current = send
     send = () => new Promise((resolve) => waiting.push(resolve))
     const late = fetchLeaderboard(SLUG, PLAYER)
     send = current
-    await recordPlay(SLUG)
+    await reportPlays(PLAY)
     await submitScore(RUN)
     waiting[0]?.(old)
     await late
@@ -62,9 +64,9 @@ describe("live counts and rankings", () => {
     ["offline", offline],
     ["without the Worker", broken],
   ])("works %s", async (_, answer) => {
-    const { fetchLeaderboard, fetchStats, liveStore, recordPlay } = await load()
+    const { fetchLeaderboard, fetchStats, liveStore, reportPlays } = await load()
     send = answer
-    await Promise.all([fetchStats(), recordPlay(SLUG), fetchLeaderboard(SLUG, PLAYER)])
+    await Promise.all([fetchStats(), reportPlays(PLAY), fetchLeaderboard(SLUG, PLAYER)])
     expect(liveStore.state).toEqual({ stats: null, plays: {}, boards: { [SLUG]: null } })
   })
 
@@ -74,6 +76,77 @@ describe("live counts and rankings", () => {
     send = offline
     await fetchLeaderboard(SLUG, PLAYER)
     expect(liveStore.state.boards[SLUG]?.totalEntries).toBe(1)
+  })
+})
+
+describe("reporting plays", () => {
+  it("sends the whole batch in a request that outlives the page", async () => {
+    const { reportPlays } = await load()
+    const seen: [string, RequestInit | undefined][] = []
+    const bodies: unknown[] = []
+    const current = send
+    send = (path, init) => {
+      seen.push([path, init])
+      bodies.push(typeof init?.body === "string" ? JSON.parse(init.body) : null)
+      return current(path, init)
+    }
+    const batch = { ...PLAY, completed: 1, scoreSum: 50, maxScore: 50, durationMs: 9000 }
+    await reportPlays(batch)
+    expect(seen).toHaveLength(1)
+    const [path, init] = seen[0]!
+    expect(path).toBe("/games/api/plays")
+    expect(init).toMatchObject({ method: "POST", keepalive: true })
+    expect(init?.signal).toBeUndefined()
+    expect(bodies).toEqual([batch])
+  })
+
+  it("reads the counts after the report of the game that was just left", async () => {
+    const { fetchStats, liveStore, reportPlays } = await load()
+    const current = send
+    const asked: string[] = []
+    const waiting: (() => void)[] = []
+    send = async (path, init) => {
+      asked.push(path)
+      if (init?.method === "POST") await new Promise<void>((resolve) => waiting.push(resolve))
+      return current(path, init)
+    }
+    void reportPlays(PLAY)
+    const stats = fetchStats()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(asked).toEqual(["/games/api/plays"])
+    waiting[0]?.()
+    await stats
+    expect(asked).toEqual(["/games/api/plays", "/games/api/stats"])
+    expect(liveStore.state.stats?.totalPlays).toBe(1)
+  })
+
+  it.each([
+    ["fails", offline],
+    ["is refused", broken],
+  ])("still reads the counts when a report %s", async (_, answer) => {
+    const { fetchStats, liveStore, reportPlays } = await load()
+    const current = send
+    send = (path, init) => (init?.method === "POST" ? answer : current)(path, init)
+    await expect(reportPlays(PLAY)).resolves.toBeUndefined()
+    await fetchStats()
+    expect(liveStore.state).toMatchObject({ stats: { totalPlays: 0 }, plays: {} })
+  })
+
+  it("does not wait forever for a report", async () => {
+    const { fetchStats, liveStore, reportPlays } = await load()
+    vi.useFakeTimers()
+    try {
+      const current = send
+      send = (path, init) =>
+        init?.method === "POST" ? new Promise<Response>(() => {}) : current(path, init)
+      void reportPlays(PLAY)
+      const stats = fetchStats()
+      await vi.advanceTimersByTimeAsync(10_000)
+      await stats
+      expect(liveStore.state.stats?.totalPlays).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

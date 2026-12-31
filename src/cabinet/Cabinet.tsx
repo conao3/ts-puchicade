@@ -171,7 +171,7 @@ export function Cabinet({
   onOpenInfo?: (target: "ranking" | "how-to") => void
 }) {
   const t = COPY[lang]
-  const { machine, module, canvas } = useCabinet(game, lang, paused)
+  const { machine, telemetry, module, canvas } = useCabinet(game, lang, paused)
   const [leaving, setLeaving] = useState(false)
   const leavingRef = useRef(false)
   const wasPaused = useRef(false)
@@ -193,12 +193,13 @@ export function Cabinet({
     leavingRef.current = true
     setLeaving(true)
     try {
-      await showTransitionAd({
+      const ad = await showTransitionAd({
         name,
         onBeforeAd: () => holdSound(true),
         onAfterAd: () => holdSound(false),
       })
       if (!canvas.current?.isConnected || !machine.hud.state.over) return
+      telemetry.onTransition(name, ad)
       go()
     } finally {
       leavingRef.current = false

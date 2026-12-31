@@ -113,6 +113,202 @@ describe("plays", () => {
   })
 })
 
+async function add(body: object) {
+  const response = await send("plays", body)
+  expect(response.status).toBe(200)
+  return PlayResponseSchema.parse(await response.json())
+}
+
+const DAY_MS = 86_400_000
+const dailyRows = () =>
+  db.sqlite
+    .prepare("SELECT * FROM daily_stats ORDER BY day, slug")
+    .all()
+    .map((row) => ({ ...row }))
+const stageRows = () =>
+  db.sqlite
+    .prepare("SELECT * FROM daily_stage_stats ORDER BY day, slug, stage")
+    .all()
+    .map(({ day, slug, stage, count }) => [day, slug, stage, count])
+const NO_COUNTS = {
+  plays: 0,
+  completed: 0,
+  retries: 0,
+  next_games: 0,
+  submissions: 0,
+  duration_ms: 0,
+  score_sum: 0,
+  max_score: 0,
+  mobile_plays: 0,
+  desktop_plays: 0,
+  ja_plays: 0,
+  en_plays: 0,
+  ad_viewed: 0,
+  ad_skipped: 0,
+  ad_timeout: 0,
+}
+
+describe("daily statistics", () => {
+  const BATCH = {
+    slug: SLUG,
+    plays: 2,
+    completed: 1,
+    retries: 1,
+    nextGames: 1,
+    durationMs: 42_000,
+    scoreSum: 900,
+    maxScore: 900,
+    stages: [{ stage: 4, count: 1 }],
+    lang: "ja",
+    device: "mobile",
+    adViewed: 1,
+    adSkipped: 2,
+    adTimeout: 3,
+  }
+  it("counts a body with only a slug as one play", async () => {
+    await add({ slug: SLUG })
+    expect(dailyRows()).toEqual([
+      { ...NO_COUNTS, day: "1970-01-01", slug: SLUG, plays: 1, updated_at: 1000 },
+    ])
+    expect(stageRows()).toEqual([])
+  })
+
+  it("adds every counter of a batch and keeps the highest score", async () => {
+    expect(await add(BATCH)).toEqual({ slug: SLUG, plays: 2, totalPlays: 2 })
+    now = 2000
+    const more = { ...BATCH, plays: 1, scoreSum: 300, maxScore: 300, lang: "en", device: "desktop" }
+    expect(await add(more)).toEqual({ slug: SLUG, plays: 3, totalPlays: 3 })
+    expect(dailyRows()).toEqual([
+      {
+        day: "1970-01-01",
+        slug: SLUG,
+        plays: 3,
+        completed: 2,
+        retries: 2,
+        next_games: 2,
+        submissions: 0,
+        duration_ms: 84_000,
+        score_sum: 1200,
+        max_score: 900,
+        mobile_plays: 2,
+        desktop_plays: 1,
+        ja_plays: 2,
+        en_plays: 1,
+        ad_viewed: 2,
+        ad_skipped: 4,
+        ad_timeout: 6,
+        updated_at: 2000,
+      },
+    ])
+    expect(stageRows()).toEqual([["1970-01-01", SLUG, 4, 2]])
+  })
+
+  it("adds the end of a run whose play is already counted", async () => {
+    await add({ slug: SLUG, durationMs: 5000 })
+    const { updated_at: before } = db.sqlite.prepare("SELECT updated_at FROM play_stats").get()!
+    now = 2000
+    const rest = {
+      slug: SLUG,
+      plays: 0,
+      completed: 1,
+      durationMs: 3000,
+      scoreSum: 70,
+      maxScore: 70,
+    }
+    expect(await add(rest)).toEqual({ slug: SLUG, plays: 1, totalPlays: 1 })
+    expect(dailyRows()).toMatchObject([
+      { plays: 1, completed: 1, duration_ms: 8000, score_sum: 70, max_score: 70 },
+    ])
+    expect(db.sqlite.prepare("SELECT updated_at FROM play_stats").get()!.updated_at).toBe(before)
+  })
+
+  it("does not make a play from a batch without one", async () => {
+    expect(await add({ slug: SLUG, plays: 0, adSkipped: 1, lang: "ja", device: "mobile" })).toEqual(
+      {
+        slug: SLUG,
+        plays: 0,
+        totalPlays: 0,
+      },
+    )
+    expect(db.sqlite.prepare("SELECT * FROM play_stats").all()).toEqual([])
+    expect(dailyRows()).toMatchObject([{ plays: 0, mobile_plays: 0, ja_plays: 0, ad_skipped: 1 }])
+  })
+
+  it("adds up a stage that a batch names twice", async () => {
+    const stages = [
+      { stage: 2, count: 1 },
+      { stage: 5, count: 1 },
+      { stage: 2, count: 3 },
+    ]
+    await add({ slug: SLUG, plays: 5, completed: 5, stages })
+    expect(stageRows()).toEqual([
+      ["1970-01-01", SLUG, 2, 4],
+      ["1970-01-01", SLUG, 5, 1],
+    ])
+  })
+
+  it("keeps the UTC days and the games apart", async () => {
+    now = DAY_MS - 1
+    await add(BATCH)
+    now = DAY_MS
+    await add(BATCH)
+    await add({ ...BATCH, slug: "split-blade" })
+    expect(dailyRows()).toMatchObject([
+      { day: "1970-01-01", slug: SLUG, plays: 2 },
+      { day: "1970-01-02", slug: SLUG, plays: 2 },
+      { day: "1970-01-02", slug: "split-blade", plays: 2 },
+    ])
+    expect(stageRows()).toEqual([
+      ["1970-01-01", SLUG, 4, 1],
+      ["1970-01-02", SLUG, 4, 1],
+      ["1970-01-02", "split-blade", 4, 1],
+    ])
+    expect((await stats()).totalPlays).toBe(6)
+  })
+
+  it("counts every saved submission", async () => {
+    await submit(1, 100)
+    await submit(1, 50)
+    await add({ slug: SLUG })
+    now = DAY_MS
+    await submit(2, 100)
+    await send("leaderboard", run(3, 0))
+    expect(dailyRows()).toEqual([
+      { ...NO_COUNTS, day: "1970-01-01", slug: SLUG, plays: 1, submissions: 2, updated_at: 1000 },
+      { ...NO_COUNTS, day: "1970-01-02", slug: SLUG, submissions: 1, updated_at: DAY_MS },
+    ])
+  })
+
+  it.each([
+    ["plays", { plays: 0 }],
+    ["plays", { plays: 0, scoreSum: 5 }],
+    ["plays", { plays: -1 }],
+    ["plays", { plays: 101 }],
+    ["completed", { completed: 1.5 }],
+    ["durationMs", { durationMs: DAY_MS + 1 }],
+    ["maxScore", { scoreSum: 10, maxScore: 11 }],
+    ["maxScore", { scoreSum: MAX_SCORE + 1, maxScore: MAX_SCORE + 1 }],
+    ["stages", { stages: [{ stage: maxStageOf(SLUG) + 1, count: 1 }] }],
+    ["stages", { stages: [{ stage: 0, count: 1 }] }],
+    ["stages", { stages: [{ stage: 1, count: 0 }] }],
+    ["stages", { stages: Array.from({ length: 21 }, () => ({ stage: 1, count: 1 })) }],
+    ["lang", { lang: "fr" }],
+    ["device", { device: "tv" }],
+  ])("refuses a batch with a wrong %s: %j", async (field, more) => {
+    expect(await failure(await send("plays", { slug: SLUG, ...more }))).toEqual([
+      400,
+      { error: `invalid_${field}` },
+    ])
+    expect(dailyRows()).toEqual([])
+  })
+
+  it("never shows the daily numbers", async () => {
+    const answer = await (await send("plays", BATCH)).text()
+    const texts = [answer, await (await call("stats")).text(), (await board()).text]
+    for (const text of texts) expect(text).not.toMatch(/ad_?(viewed|skipped|timeout)|duration/i)
+  })
+})
+
 describe("submitting a score", () => {
   it.each([
     ["name", ""],

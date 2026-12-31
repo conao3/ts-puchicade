@@ -9,6 +9,7 @@ Static collection of browser mini games for `https://s.conao3.com/games/`. One r
 - `nix develop --command pnpm run build`: build and check `dist/`.
 - `nix develop --command pnpm run test:browser [DIRECTORY]`: play the built site in Chromium, and save screenshots when a directory is given. Run it after any change to the interface or to a game.
 - `nix develop --command pnpm run assets`: redraw the images in `public/` after changing a name, tagline, thumbnail, or the icon.
+- `nix develop --command pnpm run stats [--days N] [--local]`: print the daily statistics. Without `--local` it reads the published database.
 - `nix build`: build offline. After changing `pnpm-lock.yaml`, update the `pnpmDeps` hash in `flake.nix`.
 
 ## Rules
@@ -22,7 +23,7 @@ Static collection of browser mini games for `https://s.conao3.com/games/`. One r
 - `localStorage` belongs to every site on the host. Use only `games.<slug>.v1`, `games.sound.v1`, and `games.profile.v1`, all through `src/cabinet/records.ts`.
 - The first screen of a game page holds the whole cabinet, and the canvas takes at least 82% of the height.
 - `public/favicon.svg` is the icon for small sizes. `src/assets/mark.webp` is the same cabinet as a picture, and the Apple icon and the share images use it.
-- `src/worker.ts` and `src/api/schema.ts` must not use `PAGE_BASE` or browser globals. Never return the `player_id` of an entry, because it is the only key to change that entry. Every page must work when the API does not answer.
+- `src/worker.ts` and `src/api/schema.ts` must not use `PAGE_BASE` or browser globals. Never return the `player_id` of an entry, because it is the only key to change that entry. Never return the `ad_*` counts either. Every page must work when the API does not answer.
 - The database `puchicade` changes only through a new file in `migrations/`. Applying it with `--remote` needs explicit approval.
 - Ads have two places: `AdSlot` below the cabinet, and `src/ads/adBreak.ts` between two runs. Never put an ad slot inside `Cabinet` or over the canvas.
 - Pictures load through `src/games/shared/sprites.ts`. Every one has a drawing in canvas code that shows until it is ready, and that the unit tests use.

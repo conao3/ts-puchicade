@@ -1,5 +1,6 @@
 import * as z from "zod"
 import { GAMES, findGame } from "../games/registry.ts"
+import { LANGS } from "../site.ts"
 
 /** The contract between src/worker.ts and src/api/client.ts. Both sides check it. */
 export const MAX_SCORE = 10_000_000
@@ -29,7 +30,59 @@ export const SlugSchema = z.string().refine((slug) => SLUGS.includes(slug))
 export const PlayerIdSchema = z.uuid()
 const NameSchema = z.string().transform(normalizePlayerName).refine(isPlayerName)
 
-export const PlayRequestSchema = z.object({ slug: SlugSchema })
+/** The most that one request may add to a counter, and to the duration. */
+const BATCH_MAX = 100
+export const DURATION_MAX_MS = 86_400_000
+export const DEVICES = ["mobile", "desktop"] as const
+export type Device = (typeof DEVICES)[number]
+
+const delta = (initial: number) => z.int().nonnegative().max(BATCH_MAX).default(initial)
+
+/** What the runs of one page add to the statistics. A body with only a slug is one play. */
+export const PlayRequestSchema = z
+  .object({
+    slug: SlugSchema,
+    plays: delta(1),
+    completed: delta(0),
+    retries: delta(0),
+    nextGames: delta(0),
+    /** Time in which a run was played, without pauses. */
+    durationMs: z.int().nonnegative().max(DURATION_MAX_MS).default(0),
+    /** The scores of the completed runs. */
+    scoreSum: z
+      .int()
+      .nonnegative()
+      .max(MAX_SCORE * BATCH_MAX)
+      .default(0),
+    maxScore: z.int().nonnegative().max(MAX_SCORE).default(0),
+    /** The completed runs, by the highest stage that each one reached. */
+    stages: z
+      .array(z.object({ stage: z.int().min(1), count: z.int().positive().max(BATCH_MAX) }))
+      .max(20)
+      .default([]),
+    lang: z.enum(LANGS).optional(),
+    device: z.enum(DEVICES).optional(),
+    adViewed: delta(0),
+    adSkipped: delta(0),
+    adTimeout: delta(0),
+  })
+  .refine(({ slug, stages }) => stages.every(({ stage }) => stage <= maxStageOf(slug)), {
+    path: ["stages"],
+  })
+  .refine(({ maxScore, scoreSum }) => maxScore <= scoreSum, { path: ["maxScore"] })
+  .refine(
+    (batch) =>
+      batch.plays > 0 ||
+      batch.completed > 0 ||
+      batch.retries > 0 ||
+      batch.nextGames > 0 ||
+      batch.durationMs > 0 ||
+      batch.adViewed > 0 ||
+      batch.adSkipped > 0 ||
+      batch.adTimeout > 0 ||
+      batch.stages.length > 0,
+    { path: ["plays"] },
+  )
 export type PlayRequest = z.infer<typeof PlayRequestSchema>
 
 export const PlayResponseSchema = z.object({ slug: z.string(), plays: count, totalPlays: count })
