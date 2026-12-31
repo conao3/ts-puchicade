@@ -9,27 +9,47 @@ import {
   createWorld,
   removeBody,
   beginHand,
-  nearMisses,
+  canMerge,
   radiusOf,
+  stepWorld,
 } from "../stack/world.ts"
 import type { Body, Piece, SupplyRule, Vessel, World, WorldEvent } from "../stack/world.ts"
 
 export const PULL_MAX_STAGE = 2
 /** A fever lets one more size out. */
 const FEVER_PULL_STAGE = 3
-/** A creature this close to the middle of an almost touching pair holds it apart. */
-const KEY_REACH = 26
+/** A cork holds a pair apart when the gap of the pair is at most this many radii of the cork. */
+const KEY_GAP = 2.6
+/** Distance from the edge of the cork to the gap of the pair. */
+const KEY_REACH = 22
 /** A dropped creature that merges this soon counts as a direct drop. */
-const DIRECT_S = 0.9
+const DIRECT_S = 1.15
+const DROP_SPEED = 420
 const BOWL_RISE = 46
 const TAP_SLACK = 13
-const PULL_REACH = 145
-const PULL_SPEED = 175
+const PULL_REACH = 175
+const PULL_SPEED = 285
+/** Extra speed toward each other for a pair that the pulled cork held apart. */
+const PAIR_SPEED = 90
+/** The pile always gets back to this many creatures that can be pulled. */
+const MIN_CORKS = 2
+/** A chain this long after a pull turns the creature in the pocket into a star. */
+const CHARGE_CHAIN = 2
 
 /** The pocket that holds the pulled creature. */
 export const POCKET = { x: WIDTH / 2, y: 42, r: 27 } as const
 
-const SUPPLY: SupplyRule = { weights: [2, 3, 4, 4], start: 1.5, end: 0.52, ramp: 72, aside: 34 }
+const SUPPLY: SupplyRule = {
+  weights: [3, 4, 3, 2],
+  start: 1.5,
+  end: 0.52,
+  ramp: 72,
+  aside: 34,
+  rescue: {
+    weights: [1, 1],
+    short: (world) => world.bodies.filter((body) => canPull(body, world)).length < MIN_CORKS,
+  },
+}
 
 /** A stage 1 cork holds two stage 4 creatures apart. Pulling it starts a chain of 4. */
 export const PLUG_LAYOUT: readonly Piece[] = [
@@ -69,18 +89,35 @@ export function createPlug(rng: Rng, floorY: number, layout = PLUG_LAYOUT): Plug
 export const canPull = (body: Body, world?: World): boolean =>
   body.stage <= (world && world.feverLeft > 0 ? FEVER_PULL_STAGE : PULL_MAX_STAGE)
 
-/** The creatures to pull first: they hold two of the same size apart. */
-export function keyCorks(world: World): Set<number> {
-  const keys = new Set<number>()
-  for (const [a, b] of nearMisses(world)) {
-    const x = (a.x + b.x) / 2
-    const y = (a.y + b.y) / 2
-    for (const body of world.bodies) {
-      if (body === a || body === b || !canPull(body, world)) continue
-      if (Math.hypot(body.x - x, body.y - y) <= body.r + KEY_REACH) keys.add(body.id)
+/** Distance from a point to the gap between two creatures, along the line of their centers. */
+function distanceToGap(point: Vec, a: Body, b: Body): number {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const length = Math.hypot(dx, dy) || 1e-6
+  const along = ((point.x - a.x) * dx + (point.y - a.y) * dy) / length
+  const at = Math.max(a.r, Math.min(Math.max(a.r, length - b.r), along))
+  return Math.hypot(point.x - a.x - (dx / length) * at, point.y - a.y - (dy / length) * at)
+}
+
+/** Pairs that could merge if this cork were not between them. */
+function pairsHeldBy(world: World, cork: Body): [Body, Body][] {
+  const pairs: [Body, Body][] = []
+  for (const [index, a] of world.bodies.entries()) {
+    if (a === cork) continue
+    for (const b of world.bodies.slice(index + 1)) {
+      if (b === cork || !canMerge(a, b)) continue
+      const gap = Math.hypot(b.x - a.x, b.y - a.y) - a.r - b.r
+      if (gap > cork.r * KEY_GAP) continue
+      if (distanceToGap(cork, a, b) <= cork.r + KEY_REACH) pairs.push([a, b])
     }
   }
-  return keys
+  return pairs
+}
+
+/** The creatures to pull first: they hold two of the same size apart. */
+export function keyCorks(world: World): Set<number> {
+  const corks = world.bodies.filter((body) => canPull(body, world))
+  return new Set(corks.filter((cork) => pairsHeldBy(world, cork).length > 0).map(({ id }) => id))
 }
 
 /** The creature that a drop at x lands on, when the two can merge. */
@@ -115,6 +152,7 @@ export function bodyUnder(world: World, point: Vec): Body | null {
 
 function pull(plug: Plug, body: Body): WorldEvent[] {
   const { world } = plug
+  const held = pairsHeldBy(world, body)
   removeBody(world, body.id)
   beginHand(world)
   plug.pocket = body.stage
@@ -129,6 +167,18 @@ function pull(plug: Plug, body: Body): WorldEvent[] {
     other.vx += (dx / distance) * speed
     other.vy += (dy / distance) * speed
   }
+  for (const [a, b] of held) {
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const distance = Math.hypot(dx, dy) || 1e-6
+    for (const [one, side] of [
+      [a, 1],
+      [b, -1],
+    ] as const) {
+      one.vx += (dx / distance) * PAIR_SPEED * side
+      one.vy += (dy / distance) * PAIR_SPEED * side
+    }
+  }
   return [{ kind: "pull", x: body.x, y: body.y, r: body.r, stage: body.stage }]
 }
 
@@ -136,7 +186,7 @@ function drop(plug: Plug, stage: number, x: number): WorldEvent[] {
   plug.pocket = null
   beginHand(plug.world)
   const body = addBody(plug.world, stage, clampX(stage, x), SPAWN_Y)
-  body.vy = 260
+  body.vy = DROP_SPEED
   body.star = plug.pocketStar ?? false
   body.directDropLeft = DIRECT_S
   plug.pocketStar = false
@@ -152,4 +202,21 @@ export function tapPlug(plug: Plug, point: Vec): WorldEvent[] {
   if (canPull(body, plug.world)) return pull(plug, body)
   body.shake = 0.35
   return [{ kind: "heavy", x: body.x, y: body.y, r: body.r }]
+}
+
+/** Turn the creature in the pocket into a star when the pull ends in a chain. */
+function chargePocket(plug: Plug, events: readonly WorldEvent[]): WorldEvent[] {
+  if (plug.pocket === null || plug.pocketStar || plug.world.handLeft <= 0) return []
+  const chained = events.some(
+    (event) => event.kind === "merge" && !event.silent && event.chain >= CHARGE_CHAIN,
+  )
+  if (!chained) return []
+  plug.pocketStar = true
+  return [{ kind: "charge", ...POCKET, stage: plug.pocket }]
+}
+
+/** Advance by STEP_S. Pass null to stop the supply. */
+export function stepPlug(plug: Plug, rng: Rng | null): WorldEvent[] {
+  const events = stepWorld(plug.world, rng)
+  return [...events, ...chargePocket(plug, events)]
 }

@@ -1,4 +1,5 @@
 import { INK } from "../shared/fx.ts"
+import { PLUM, additive, drawAura } from "../shared/glow.ts"
 import { loadSprite } from "../shared/sprites.ts"
 import type { Vec } from "../shared/view.ts"
 import stage1 from "./sprites/stage-1.webp"
@@ -282,38 +283,46 @@ function drawHalo(ctx: Ctx, r: number): void {
   ctx.fill()
 }
 
-/** A red ring and drops of sweat on a creature above the line. */
+/** Red light and drops of sweat on a creature above the line. */
 function drawPanic(ctx: Ctx, r: number, time: number): void {
   const pulse = 0.5 + 0.5 * Math.sin(time * 14)
-  ctx.strokeStyle = "#ff3b5c"
-  ctx.lineWidth = 2.5 + pulse * 2
-  ctx.beginPath()
-  ctx.arc(0, 0, r + 2 + pulse * 3, 0, Math.PI * 2)
-  ctx.stroke()
+  additive(ctx, () => {
+    drawAura(ctx, { x: 0, y: 0 }, r, r * 0.3 + 5, "#ff3b5c", 0.25 + pulse * 0.3)
+  })
   const size = Math.max(3.5, r * 0.15)
-  ctx.fillStyle = "#8fe3ff"
-  ctx.strokeStyle = INK
-  ctx.lineWidth = 1.4
   for (const [across, up, delay] of [
     [0.62, 0.78, 0],
     [0.92, 0.42, 0.5],
   ] as const) {
-    const fall = ((time * 1.6 + delay) % 1) * r * 0.22
+    const at = (time * 1.6 + delay) % 1
     const x = r * across
-    const y = fall - r * up
+    const y = at * r * 0.26 - r * up
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(0.28)
+    ctx.globalAlpha = Math.min(1, (1 - at) * 4)
     ctx.beginPath()
-    ctx.moveTo(x, y - size * 1.7)
-    ctx.quadraticCurveTo(x + size * 1.5, y + size, x, y + size)
-    ctx.quadraticCurveTo(x - size * 1.5, y + size, x, y - size * 1.7)
+    ctx.moveTo(0, -size * 1.8)
+    ctx.bezierCurveTo(size * 0.35, -size * 0.8, size, -size * 0.35, size, size * 0.2)
+    ctx.arc(0, size * 0.2, size, 0, Math.PI)
+    ctx.bezierCurveTo(-size, -size * 0.35, -size * 0.35, -size * 0.8, 0, -size * 1.8)
+    ctx.closePath()
+    const water = ctx.createLinearGradient(0, -size * 1.8, 0, size * 1.2)
+    water.addColorStop(0, "#e6fbff")
+    water.addColorStop(1, "#4fc0f5")
+    ctx.fillStyle = water
     ctx.fill()
+    ctx.strokeStyle = PLUM
+    ctx.lineWidth = 1.4
     ctx.stroke()
+    dot(ctx, -size * 0.36, size * 0.1, size * 0.28, "#ffffff")
+    ctx.restore()
   }
 }
 
 function drawSprite(ctx: Ctx, sprite: HTMLImageElement, r: number, look: Look): void {
   const span = 2 * r * SPRITE_REACH
   if (look.mood === "eager") drawHalo(ctx, r)
-  ctx.imageSmoothingQuality = "high"
   ctx.drawImage(sprite, -span / 2, -span / 2, span, span)
   if (look.mood === "panic") drawPanic(ctx, r, look.time ?? 0)
 }

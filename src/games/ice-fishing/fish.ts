@@ -1,5 +1,7 @@
+import { PLUM, additive, drawGlow, fade, traceRays } from "../shared/glow.ts"
+import { GOLD, drawSparkle } from "../shared/marks.ts"
 import { loadSprite } from "../shared/sprites.ts"
-import { girthOf, lengthOf } from "./rules.ts"
+import { TOP_FISH, girthOf, lengthOf } from "./rules.ts"
 import fish1 from "./sprites/fish-1.webp"
 import fish2 from "./sprites/fish-2.webp"
 import fish3 from "./sprites/fish-3.webp"
@@ -23,10 +25,15 @@ const SKINS: readonly Skin[] = [
 
 export const FISH_COLORS = SKINS.map(({ back }) => back)
 
-export type FishLook = { x: number; y: number; time: number; gold?: boolean; scale?: number } & (
-  | { pose: "hung" }
-  | { pose: "swim"; facing: number }
-)
+export type FishLook = {
+  x: number
+  y: number
+  time: number
+  gold?: boolean
+  scale?: number
+  /** A small picture outside of the water, without any light. */
+  plain?: boolean
+} & ({ pose: "hung" } | { pose: "swim"; facing: number })
 
 function polygon(ctx: Ctx, points: readonly (readonly [number, number])[], fill: string): void {
   ctx.beginPath()
@@ -277,27 +284,68 @@ function drawSpout(ctx: Ctx, l: number, g: number, time: number): void {
   }
 }
 
-function drawGlow(ctx: Ctx, l: number, g: number): void {
-  const glow = ctx.createRadialGradient(0, 0, g * 0.2, 0, 0, l * 0.72)
-  glow.addColorStop(0, "rgb(255 226 92 / 0.85)")
-  glow.addColorStop(1, "rgb(255 200 40 / 0)")
-  ctx.fillStyle = glow
-  ctx.fillRect(-l, -l, l * 2, l * 2)
+/** Soft light behind the body of a fish, around the origin. The body hides its middle. */
+export function drawHalo(
+  ctx: Ctx,
+  stage: number,
+  reach: number,
+  color: string,
+  alpha: number,
+): void {
+  const outer = lengthOf(stage) / 2 + reach
+  ctx.save()
+  ctx.scale(1, (girthOf(stage) / 2 + reach) / outer)
+  const light = ctx.createRadialGradient(0, 0, 0, 0, 0, outer)
+  const body = (lengthOf(stage) * 0.3) / outer
+  light.addColorStop(0, fade(color, alpha))
+  light.addColorStop(body, fade(color, alpha))
+  light.addColorStop(body + (1 - body) * 0.4, fade(color, alpha * 0.55))
+  light.addColorStop(body + (1 - body) * 0.72, fade(color, alpha * 0.16))
+  light.addColorStop(1, fade(color, 0))
+  ctx.fillStyle = light
+  ctx.beginPath()
+  ctx.arc(0, 0, outer, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
 }
 
-function drawTwinkles(ctx: Ctx, l: number, g: number, time: number): void {
-  ctx.fillStyle = "#fffbe0"
-  for (let index = 0; index < 4; index += 1) {
-    const angle = index * 1.7 + time * 1.6
-    const reach = 3 + 2.5 * Math.sin(time * 7 + index * 2)
-    const x = Math.cos(angle) * l * 0.48
-    const y = Math.sin(angle) * g * 0.62
-    ctx.beginPath()
-    ctx.moveTo(x, y - reach)
-    ctx.lineTo(x + reach * 0.4, y)
-    ctx.lineTo(x, y + reach)
-    ctx.lineTo(x - reach * 0.4, y)
-    ctx.fill()
+/** Golden light behind a fish. The biggest one also has a deep shadow and slow rays. */
+function drawShine(ctx: Ctx, stage: number, time: number): void {
+  const l = lengthOf(stage)
+  const g = girthOf(stage)
+  const king = stage === TOP_FISH
+  const breath = 0.5 + Math.sin(time * 4) * 0.5
+  ctx.save()
+  if (king) {
+    ctx.save()
+    ctx.scale(1, (g * 1.3) / l)
+    drawGlow(ctx, { x: 0, y: l * 0.08 }, l * 0.7, PLUM, 0.5)
+    ctx.restore()
+    additive(ctx, () => {
+      ctx.save()
+      ctx.rotate(time * 0.25)
+      traceRays(ctx, l * (0.68 + breath * 0.06), 9, 26)
+      ctx.fillStyle = fade(GOLD, 0.2)
+      ctx.fill()
+      ctx.restore()
+    })
+  }
+  drawHalo(ctx, stage, 18 + g * 0.14 + breath * 5, "#ffc23d", 0.9)
+  additive(ctx, () => drawHalo(ctx, stage, 14 + g * 0.1, "#ff9a2e", 0.3 + breath * 0.2))
+  ctx.restore()
+}
+
+/** Sparkles that circle a shining fish. */
+function drawOrbit(ctx: Ctx, stage: number, time: number): void {
+  const count = stage === TOP_FISH ? 6 : 4
+  for (let index = 0; index < count; index += 1) {
+    const angle = (index / count) * Math.PI * 2 + time * 1.3
+    const at = {
+      x: Math.cos(angle) * (lengthOf(stage) * 0.5 + 5),
+      y: Math.sin(angle) * (girthOf(stage) * 0.56 + 5),
+    }
+    const size = (3.4 + stage * 0.55) * (0.75 + 0.35 * Math.sin(time * 6 + index * 2.1))
+    drawSparkle(ctx, at, size, time * 0.8 + index, index % 2 === 0 ? GOLD : "#fff3b0")
   }
 }
 
@@ -314,18 +362,7 @@ function drawSprite(ctx: Ctx, sprite: HTMLImageElement, stage: number, look: Fis
   const { width, height } = spriteSize(sprite, stage)
   const wag = look.pose === "swim" ? Math.sin(look.time * 8.5) * 0.035 : 0
   ctx.scale(1 + wag, 1 - wag * 0.6)
-  if (look.gold) {
-    ctx.beginPath()
-    ctx.ellipse(0, 0, width * 0.56, height * 0.6, 0, 0, Math.PI * 2)
-    ctx.fillStyle = "rgb(255 213 79 / 0.4)"
-    ctx.fill()
-    ctx.strokeStyle = "#ffd54f"
-    ctx.lineWidth = 3
-    ctx.stroke()
-  }
-  ctx.imageSmoothingQuality = "high"
   ctx.drawImage(sprite, -width / 2, -height / 2, width, height)
-  if (look.gold) drawTwinkles(ctx, width, height, look.time)
 }
 
 /** Draw a fish that fits in a box around x and y, for the growth strip and the score bar. */
@@ -335,7 +372,7 @@ export function drawFishIcon(ctx: Ctx, stage: number, x: number, y: number, r: n
     ? spriteSize(sprite, stage)
     : { width: lengthOf(stage), height: girthOf(stage) }
   const scale = Math.min((r * 2.7) / width, (r * 1.9) / height)
-  drawFish(ctx, stage, { x, y, time: 0, pose: "swim", facing: 1, scale })
+  drawFish(ctx, stage, { x, y, time: 0, pose: "swim", facing: 1, scale, plain: true })
 }
 
 export function drawFish(ctx: Ctx, stage: number, look: FishLook): void {
@@ -347,10 +384,14 @@ export function drawFish(ctx: Ctx, stage: number, look: FishLook): void {
   ctx.translate(look.x, look.y)
   if (look.pose === "hung") ctx.rotate(-Math.PI / 2)
   ctx.scale(look.pose === "swim" && look.facing < 0 ? -scale : scale, scale)
-  if (look.gold || stage === 6) drawGlow(ctx, l, g)
+  const shines = !look.plain && (look.gold || stage === TOP_FISH)
+  if (shines) drawShine(ctx, stage, look.time)
   const sprite = SPRITES[stage - 1]?.()
   if (sprite) {
+    ctx.save()
     drawSprite(ctx, sprite, stage, look)
+    ctx.restore()
+    if (shines) drawOrbit(ctx, stage, look.time)
     ctx.restore()
     return
   }
@@ -368,11 +409,11 @@ export function drawFish(ctx: Ctx, stage: number, look: FishLook): void {
   ctx.clip()
   drawMarks(ctx, stage, l, g, skin)
   tracePath(ctx, stage, l, g)
-  ctx.strokeStyle = look.gold ? "#ffb800" : skin.ink
-  ctx.lineWidth = look.gold ? 8 : Math.max(2.8, g * 0.06)
+  ctx.strokeStyle = skin.ink
+  ctx.lineWidth = Math.max(2.8, g * 0.06)
   ctx.stroke()
   ctx.restore()
   drawHead(ctx, stage, l, g, skin)
-  if (look.gold) drawTwinkles(ctx, l, g, look.time)
+  if (shines) drawOrbit(ctx, stage, look.time)
   ctx.restore()
 }

@@ -118,6 +118,7 @@ export type WorldEvent =
   | { kind: "heavy"; x: number; y: number; r: number }
   | { kind: "pull"; x: number; y: number; r: number; stage: number }
   | { kind: "drop"; x: number; y: number; r: number; stage: number }
+  | { kind: "charge"; x: number; y: number; r: number; stage: number }
   | { kind: "supply"; x: number; y: number; r: number; stage: number }
   | { kind: "fever"; x: number; y: number; r: number }
   | { kind: "perfect"; x: number; y: number; r: number; label: "double" | "just" }
@@ -139,6 +140,8 @@ export type SupplyRule = {
   ramp: number
   /** Distance to keep free around the center, for the pocket. */
   aside?: number
+  /** While the pile is short of something, the next creature comes from these weights. */
+  rescue?: { weights: readonly number[]; short: (world: World) => boolean }
 }
 
 export type World = {
@@ -320,7 +323,7 @@ export function removeBody(world: World, id: number): Body | null {
 export const isSiblingPair = (a: Body, b: Body): boolean =>
   a.splitPairId !== null && a.splitPairId === b.splitPairId
 
-function canMerge(a: Body, b: Body): boolean {
+export function canMerge(a: Body, b: Body): boolean {
   if (a.stage !== b.stage || a.stage >= TOP_STAGE) return false
   return !isSiblingPair(a, b) || Math.min(a.age, b.age) >= SIBLING_GUARD_S
 }
@@ -541,7 +544,17 @@ function rollStar(world: World, rng: Rng): boolean {
   return star
 }
 
+/** Swap a waiting creature that would leave the player stuck. */
+function rescueSupply(world: World, rng: Rng): void {
+  const { rescue } = world.rule
+  if (!rescue || world.supply.stage <= rescue.weights.length || !rescue.short(world)) return
+  const rule = { ...world.rule, weights: rescue.weights }
+  const { stage, x } = nextSupply(rule, world.time, rng, world.bodies, world.vessel.floorY)
+  world.supply = { ...world.supply, stage, x }
+}
+
 function feedSupply(world: World, rng: Rng, events: WorldEvent[]): void {
+  rescueSupply(world, rng)
   world.supply.left -= STEP_S * (world.breatherLeft > 0 ? BREATHER_PACE : 1)
   if (world.supply.left > 0) return
   const { stage, x, star } = world.supply
@@ -552,6 +565,7 @@ function feedSupply(world: World, rng: Rng, events: WorldEvent[]): void {
   events.push({ kind: "supply", x, y: SPAWN_Y, r: body.r, stage })
   const next = nextSupply(world.rule, world.time, rng, world.bodies, world.vessel.floorY)
   world.supply = { ...next, star: rollStar(world, rng) }
+  rescueSupply(world, rng)
 }
 
 export const isOverflowing = (body: Body, { lineY }: Vessel): boolean =>

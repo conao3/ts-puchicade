@@ -99,6 +99,29 @@ describe("moves", () => {
     expect(play.read("en").hint).toBe(drop)
   })
 
+  it("aims with a mouse that hovers, but drops only on a full press", () => {
+    const play = openPlay(corkPull)
+    const pull = play.read("en").hint
+    const at = corkSpot()
+    const mouse = { ...dragFrom(at), mouse: true }
+    play.press(at)
+    play.move({ x: 90, y: 200 }, mouse)
+    play.release({ x: 90, y: 200 }, mouse)
+    const drop = play.read("en").hint
+    expect(drop).not.toBe(pull)
+    play.move({ x: 120, y: 200 }, null)
+    play.release({ x: 120, y: 200 }, mouse)
+    expect(play.read("en").hint).toBe(drop)
+    play.press({ x: 120, y: 200 })
+    play.cancel()
+    play.move({ x: 130, y: 200 }, null)
+    play.release({ x: 130, y: 200 }, mouse)
+    expect(play.read("en").hint).toBe(drop)
+    play.press({ x: 130, y: 200 })
+    play.release({ x: 130, y: 200 }, mouse)
+    expect(play.read("en").hint).toBe(pull)
+  })
+
   it("casts on a tap shorter than a frame, and with the keyboard", () => {
     for (const keys of [[], [" "]]) {
       const play = openPlay(iceFishing)

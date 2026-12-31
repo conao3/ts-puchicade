@@ -1,3 +1,4 @@
+import { PLUM, additive, drawGlow, mix, traceStar } from "./glow.ts"
 import type { Vec } from "./view.ts"
 import { WIDTH } from "./view.ts"
 
@@ -7,47 +8,96 @@ type Box = Vec & { width: number; height: number }
 export const GOLD = "#ffd83d"
 /** A power spike blinks for this long before it ends. */
 const URGENT_S = 2
+/** Seconds between two sweeps of light over a gauge. */
+const SHEEN_S = 1.6
 
-/** A small bar that empties from the right. */
-export function drawGauge(ctx: Ctx, box: Box, ratio: number, color: string): void {
+/** Light that runs over the fill. The caller clips it. */
+function drawSheen(ctx: Ctx, { x, y, width, height }: Box, time: number): void {
+  const reach = 26
+  const at = x - reach + (width + reach * 2) * ((time / SHEEN_S) % 1)
+  const sheen = ctx.createLinearGradient(at - reach, 0, at + reach, 0)
+  sheen.addColorStop(0, "rgb(255 255 255 / 0)")
+  sheen.addColorStop(0.5, "rgb(255 255 255 / 0.6)")
+  sheen.addColorStop(1, "rgb(255 255 255 / 0)")
+  ctx.fillStyle = sheen
+  ctx.fillRect(at - reach, y, reach * 2, height)
+}
+
+/** A small glossy bar that empties from the right. With a time, light runs over it. */
+export function drawGauge(ctx: Ctx, box: Box, ratio: number, color: string, time?: number): void {
   const { x, y, width, height } = box
-  ctx.fillStyle = "rgb(20 12 44 / 0.7)"
+  const rim = 1.4
+  const thick = height - rim * 2
+  ctx.save()
+  ctx.fillStyle = PLUM
   ctx.beginPath()
-  ctx.roundRect(x, y, width, height, height / 2)
+  ctx.roundRect(x - 0.6, y - 0.6, width + 1.2, height + 1.2, height / 2 + 0.6)
   ctx.fill()
-  if (ratio <= 0) return
-  const thick = height - 2
-  ctx.fillStyle = color
+  const trough = ctx.createLinearGradient(0, y, 0, y + height)
+  trough.addColorStop(0, "rgb(0 0 0 / 0.45)")
+  trough.addColorStop(1, "rgb(255 255 255 / 0.22)")
+  ctx.fillStyle = trough
   ctx.beginPath()
-  ctx.roundRect(x + 1, y + 1, Math.max(thick, (width - 2) * Math.min(1, ratio)), thick, thick / 2)
+  ctx.roundRect(x + rim, y + rim, width - rim * 2, thick, thick / 2)
   ctx.fill()
+  if (ratio <= 0) {
+    ctx.restore()
+    return
+  }
+  const long = Math.max(thick, (width - rim * 2) * Math.min(1, ratio))
+  const fill = { x: x + rim, y: y + rim, width: long, height: thick }
+  ctx.save()
+  ctx.beginPath()
+  ctx.roundRect(fill.x, fill.y, long, thick, thick / 2)
+  ctx.clip()
+  const candy = ctx.createLinearGradient(0, fill.y, 0, fill.y + thick)
+  candy.addColorStop(0, mix(color, "#ffffff", 0.5))
+  candy.addColorStop(0.45, color)
+  candy.addColorStop(1, mix(color, PLUM, 0.3))
+  ctx.fillStyle = candy
+  ctx.fillRect(fill.x, fill.y, long, thick)
+  if (time !== undefined) drawSheen(ctx, fill, time)
+  ctx.restore()
+  ctx.fillStyle = "rgb(255 255 255 / 0.65)"
+  ctx.beginPath()
+  ctx.roundRect(
+    fill.x + thick / 2,
+    fill.y + thick * 0.14,
+    Math.max(0, long - thick),
+    thick * 0.24,
+    1,
+  )
+  ctx.fill()
+  const tip = { x: fill.x + long - thick / 2, y: fill.y + thick / 2 }
+  additive(ctx, () => {
+    drawGlow(ctx, tip, height * 1.5, color, 0.75)
+    drawGlow(ctx, tip, height * 0.7, "#ffffff", 1)
+  })
+  ctx.restore()
 }
 
 /** Time left of a power spike, along the top of the field. */
 export function drawSpikeGauge(ctx: Ctx, left: number, total: number, time: number): void {
   const blink = left <= URGENT_S && Math.sin(time * 18) > 0
   const box = { x: 10, y: 1, width: WIDTH - 20, height: 9 }
-  drawGauge(ctx, box, left / total, blink ? "#ff3d5e" : GOLD)
+  drawGauge(ctx, box, left / total, blink ? "#ff3d5e" : GOLD, time)
 }
 
 /** Time left to go on with a streak or a chain, under the gauge of the power spike. */
-export function drawStreakGauge(ctx: Ctx, ratio: number, color: string): void {
-  drawGauge(ctx, { x: 60, y: 12, width: WIDTH - 120, height: 7 }, ratio, color)
+export function drawStreakGauge(ctx: Ctx, ratio: number, color: string, time?: number): void {
+  drawGauge(ctx, { x: 60, y: 12, width: WIDTH - 120, height: 7 }, ratio, color, time)
 }
 
-/** A star with 4 points. */
+/** A star with 4 sharp points and a white glint inside. */
 export function drawSparkle(ctx: Ctx, at: Vec, size: number, angle: number, color: string): void {
   ctx.save()
   ctx.translate(at.x, at.y)
   ctx.rotate(angle)
   ctx.fillStyle = color
-  ctx.beginPath()
-  for (let index = 0; index < 8; index += 1) {
-    const reach = index % 2 === 0 ? size : size * 0.32
-    const turn = (index / 8) * Math.PI * 2
-    ctx.lineTo(Math.cos(turn) * reach, Math.sin(turn) * reach)
-  }
-  ctx.closePath()
+  traceStar(ctx, size * 1.2, 4, 0.18)
+  ctx.fill()
+  ctx.fillStyle = "#ffffff"
+  traceStar(ctx, size * 0.66, 4, 0.18)
   ctx.fill()
   ctx.restore()
 }

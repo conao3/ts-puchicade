@@ -7,6 +7,7 @@ import {
   dropMatch,
   keyCorks,
   plugVessel,
+  stepPlug,
   tapPlug,
 } from "../src/games/cork-pull/rules.ts"
 import type { Plug } from "../src/games/cork-pull/rules.ts"
@@ -29,6 +30,13 @@ const plugOf = (pieces: readonly Piece[]): Plug => ({
 function run({ world }: Plug, seconds: number): WorldEvent[] {
   const events: WorldEvent[] = []
   for (let step = 0; step < seconds / STEP_S; step += 1) events.push(...stepWorld(world, null))
+  return events
+}
+
+/** Play with the rules of the pocket. */
+function runPlug(plug: Plug, seconds: number): WorldEvent[] {
+  const events: WorldEvent[] = []
+  for (let step = 0; step < seconds / STEP_S; step += 1) events.push(...stepPlug(plug, null))
   return events
 }
 
@@ -117,7 +125,7 @@ const scoreAfter = (late: boolean) => {
   plug.pocket = 2
   tapPlug(plug, { x: 180, y: 0 })
   const dropped = plug.world.bodies.at(-1)!
-  expect(dropped.directDropLeft).toBe(0.9)
+  expect(dropped.directDropLeft).toBe(1.15)
   if (late) dropped.directDropLeft = 0.1
   const [event] = run(plug, 0.9).filter(({ kind }) => kind === "merge")
   expect(event).toMatchObject({ stage: 3, direct: !late, risk: false })
@@ -179,5 +187,111 @@ describe("cork pull timing", () => {
       drawCorkScene(ctx, { ...scene, dropX }, createFx(), 1 / 60)
     }
     expect(texts).toEqual([])
+  })
+})
+
+/** Two stage 3 creatures with a whole stage 2 cork between them, too far apart for a near miss. */
+const WIDE: Piece[] = [
+  { stage: 2, x: 180, h: 200 },
+  { stage: 3, x: 124, h: 200 },
+  { stage: 3, x: 236, h: 200 },
+]
+
+const always4 = () => 0.999
+
+describe("corks", () => {
+  it("finds a cork that keeps a pair a whole creature apart", () => {
+    const { world } = plugOf(WIDE)
+    expect(nearMisses(world)).toEqual([])
+    expect([...keyCorks(world)]).toEqual([0])
+  })
+
+  it("ignores pairs that are too far apart, and small creatures beside the gap", () => {
+    const [cork, a, b] = WIDE
+    expect(keyCorks(plugOf([cork!, { ...a!, x: 100 }, b!]).world).size).toBe(0)
+    expect(keyCorks(plugOf([{ ...cork!, h: 260 }, a!, b!]).world).size).toBe(0)
+    expect(keyCorks(plugOf([{ ...cork!, stage: 3, h: 210 }, a!, b!]).world).size).toBe(0)
+    expect(keyCorks(plugOf([cork!, { ...a!, stage: 4 }, b!]).world).size).toBe(0)
+  })
+
+  it("pulls the neighbors into the hole, and a held pair even harder", () => {
+    const plug = plugOf([...WIDE, { stage: 5, x: 180, h: 285 }, { stage: 1, x: 20, h: 500 }])
+    tapPlug(plug, plug.world.bodies[0]!)
+    const [a, b, above, far] = plug.world.bodies
+    expect([a!.vx, b!.vx]).toEqual([expect.closeTo(373.4, 0), expect.closeTo(-373.4, 0)])
+    expect(above!.vy).toBeCloseTo(268.7, 0)
+    expect([far!.vx, far!.vy]).toEqual([0, 0])
+    expect(run(plug, 0.4).some(({ kind }) => kind === "merge")).toBe(true)
+  })
+
+  it("supplies a small creature whenever fewer than 2 can be pulled", () => {
+    const plug = createPlug(seededRng(1), FLOOR, [])
+    const { world } = plug
+    const supplied: number[] = []
+    for (let count = 0; count < 6; count += 1) {
+      world.supply.left = 0
+      for (const event of stepPlug(plug, always4)) {
+        if (event.kind === "supply") supplied.push(event.stage)
+      }
+      expect(world.supply.stage <= 2 || world.bodies.filter((b) => canPull(b)).length >= 2).toBe(
+        true,
+      )
+    }
+    expect(supplied.slice(0, 2).every((stage) => stage <= 2)).toBe(true)
+    expect(supplied).toContain(4)
+    // The creature that already waits changes too when the small ones are gone.
+    world.supply.stage = 4
+    world.supply.left = 1
+    world.bodies = []
+    stepPlug(plug, always4)
+    expect(world.supply.stage).toBeLessThanOrEqual(2)
+    expect(world.supply.left).toBeLessThan(1)
+  })
+})
+
+describe("pocket star", () => {
+  it("turns the creature in the pocket into a star on a chain of 2, once", () => {
+    const plug = plugOf(PLUG_LAYOUT)
+    run(plug, 0.8)
+    tapPlug(
+      plug,
+      plug.world.bodies.find(({ id }) => id === PLUG_KEY_ID)!,
+    )
+    expect(plug.pocketStar).toBe(false)
+    const events = runPlug(plug, 1.4)
+    expect(plug.world.bestChain).toBeGreaterThanOrEqual(3)
+    expect(events.filter(({ kind }) => kind === "charge")).toMatchObject([{ stage: 1 }])
+    expect(plug.pocketStar).toBe(true)
+    tapPlug(plug, { x: 180, y: 0 })
+    expect(plug.world.bodies.at(-1)).toMatchObject({ star: true, stage: 1, vy: 420 })
+    expect(plug.pocketStar).toBe(false)
+  })
+
+  it("needs a chain that the pull started", () => {
+    const single = plugOf(NOTCH)
+    tapPlug(single, single.world.bodies[0]!)
+    expect(runPlug(single, 1).filter(({ kind }) => kind === "merge")).toHaveLength(1)
+    expect(single.pocketStar).toBe(false)
+
+    const pair: Piece[] = [
+      { stage: 3, x: 150, h: 200 },
+      { stage: 3, x: 211, h: 200 },
+    ]
+    const charged = (pocket: number | null, handLeft: number) => {
+      const plug = plugOf(pair)
+      plug.pocket = pocket
+      Object.assign(plug.world, { chain: 1, comboLeft: 1, handLeft })
+      return runPlug(plug, 0.02).some(({ kind }) => kind === "charge")
+    }
+    expect([charged(1, 1), charged(null, 1), charged(1, 0)]).toEqual([true, false, false])
+  })
+
+  it("pays for the star and the direct drop together", () => {
+    const plug = plugOf(STACK.slice(0, 1))
+    Object.assign(plug, { pocket: 2, pocketStar: true })
+    tapPlug(plug, { x: 180, y: 0 })
+    const [event] = run(plug, 0.9).filter(({ kind }) => kind === "merge")
+    expect(event).toMatchObject({ stage: 3, star: true, direct: true })
+    expect(plug.world.score).toBe(180)
   })
 })

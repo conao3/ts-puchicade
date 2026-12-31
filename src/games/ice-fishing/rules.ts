@@ -10,16 +10,16 @@ export const GIRTHS = [20, 34, 50, 68, 92, 120] as const
 const ASPECTS = [2, 1.3, 1.9, 1.9, 1.6, 1.6] as const
 export const TOP_FISH = 6
 export const START_HOLE = 2
-export const RESET_HOLE = 4
+export const RESET_HOLE = 3
 export const RUSH_S = 60
 export const LAND_S = 0.22
-export const SNAP_S = 0.7
-export const KNOCK_S = 0.35
+export const SNAP_S = 0.55
 export const BONK_S = 0.25
 export const TAP_DEPTH = 0.78
-export const KNOCK_DEPTH = 0.55
+/** Where a giant that broke the line swims away. */
+export const ESCAPE_DEPTH = 0.22
 /** The current between these depths. A hold that ends in it is a perfect cast. */
-export const CURRENT_BAND = [0.54, 0.68] as const
+export const CURRENT_BAND = [0.58, 0.72] as const
 /** Time to land the next catch and keep the streak. */
 export const STREAK_S = 12
 const STREAK_STEP = 0.25
@@ -29,7 +29,7 @@ const FRENZY_COOLDOWN_S = 16
 const FRENZY_STREAK = 3
 const FRENZY_STAGE = 5
 const FRENZY_GOLD_CHANCE = 0.35
-const TREASURE_CHANCE = 0.06
+const TREASURE_CHANCE = 0.015
 /** After this many new fish without a treasure, the next one is a treasure. */
 export const TREASURE_PITY = 20
 const TREASURE_BONUS = 2
@@ -38,29 +38,34 @@ const WARN_X = 110
 const WARN_Y = 75
 
 const TAP_S = 0.18
-const DIVE_SPEED = 640
-const RISE_SPEED = 165
-const RISE_BOOST = 14
-/** The pull of a perfect cast. */
-const SURGE_S = 0.22
-const SURGE_SPEED = 260
+const DIVE_SPEED = 560
+export const RISE_SPEED = 148
+const RISE_BOOST = 7
+/** After a perfect cast, matching fish this close swim to the hook. */
+export const MAGNET_REACH = 95
+const MAGNET_SPEED = 90
+/** The hole pulls the line to its middle only over this last stretch below the ice. */
+const FUNNEL_REACH = 38
 const BONK_SLOW = 0.3
 const BONK_KICK = 240
 const STEER_SPEED = 560
 const KEY_SPEED = 300
 const EDGE = 16
-/** Size of the hit area against the drawn outline. */
-const HIT_RATIO = 0.84
+/** Size of the hit area against the drawn outline: generous for a catch, tight for a threat. */
+const MATCH_HIT_RATIO = 0.86
+const THREAT_HIT_RATIO = 0.76
+/** Points for shoving a smaller fish aside, per stage of that fish. */
+const SCOOP_POINTS = 5
 const SCORES = [5, 20, 60, 150, 400, 1500] as const
 /** Number of fish to keep in the water, by stage. */
-const STOCK = [3, 3, 2, 2, 1] as const
+const STOCK = [4, 3, 3, 2, 1] as const
 /** Swimming depths by stage: 0 is under the ice, 1 is the sea floor. */
 const BANDS = [
-  [0.42, 0.95],
-  [0.3, 0.82],
-  [0.22, 0.68],
+  [0.56, 0.94],
+  [0.42, 0.82],
+  [0.28, 0.68],
   [0.18, 0.52],
-  [0.24, 0.4],
+  [0.12, 0.38],
 ] as const
 
 export type Fish = {
@@ -69,6 +74,7 @@ export type Fish = {
   x: number
   y: number
   vx: number
+  /** Slow drift up or down, which turns at the edges of the swimming depths. */
   vy: number
   /** Sideways speed from a shove. It fades quickly. */
   push: number
@@ -80,7 +86,7 @@ export type Fish = {
   age: number
 }
 
-export type Phase = "ready" | "dive" | "rise" | "knock" | "land" | "snap"
+export type Phase = "ready" | "dive" | "rise" | "land" | "snap"
 
 export type Hook = {
   phase: Phase
@@ -88,13 +94,14 @@ export type Hook = {
   y: number
   targetX: number
   stage: number
-  /** Golden fish merged so far. The score is multiplied by 1 + bonus. */
+  /** Golden fish, a perfect cast and a smash. The score is multiplied by 1 + bonus. */
   bonus: number
-  frayed: boolean
   merges: number
   slow: number
-  /** Time left of the pull after a perfect cast. */
-  surge: number
+  /** Matching fish come closer after a perfect cast. */
+  magnet: boolean
+  /** Fish that already paid their points in this cast. */
+  scooped: Set<number>
   kick: number
   timer: number
   /** Dive to a fixed depth after a short tap. */
@@ -104,8 +111,9 @@ export type Hook = {
 
 export type FishEvent =
   | { kind: "eat"; x: number; y: number; stage: number; gold: boolean; treasure: boolean }
-  | { kind: "nudge"; x: number; y: number }
+  | { kind: "nudge"; x: number; y: number; points: number }
   | { kind: "bonk"; x: number; y: number }
+  /** The hole is already as wide as the event says. */
   | { kind: "crack"; stage: number; hole: number }
   | { kind: "snap"; x: number; y: number; stage: number }
   | { kind: "land"; stage: number; bonus: number; score: number; streak: number }
@@ -148,9 +156,6 @@ export const holeWidth = (game: Fishing): number => girthOf(game.hole)
 export const depthY = (game: Fishing, depth: number): number =>
   ICE_BOTTOM + (game.seaFloor - ICE_BOTTOM) * depth
 
-/** Points of the hung fish, before the streak. */
-export const potOf = ({ hook }: Fishing): number => SCORES[hook.stage - 1]! * (1 + hook.bonus)
-
 export const streakRate = (streak: number): number =>
   1 + STREAK_STEP * (Math.max(1, Math.min(STREAK_TOP, streak)) - 1)
 
@@ -165,17 +170,31 @@ export function isThreat({ hook, frenzyLeft }: Fishing, fish: Fish): boolean {
   return Math.abs(dx) < WARN_X && Math.abs(hook.y - fish.y) < WARN_Y && fish.vx * dx > 0
 }
 
-const freshHook = (): Hook => ({
+/** The bait grows with the hole, so that every cast is 2 or 3 catches away from a smash. */
+export const startStage = (hole: number): number => Math.max(1, hole - 3)
+
+/** What the ice does with the hung fish. */
+export type Fit = "fits" | "smash" | "snap"
+export function fitOf(stage: number, hole: number): Fit {
+  if (stage <= hole) return "fits"
+  return stage === hole + 1 ? "smash" : "snap"
+}
+
+/** Points of the hung fish at the hole, before the streak. A smash counts one time more. */
+export const potOf = ({ hook, hole }: Fishing): number =>
+  SCORES[hook.stage - 1]! * (1 + hook.bonus + (fitOf(hook.stage, hole) === "smash" ? 1 : 0))
+
+const freshHook = (hole: number): Hook => ({
   phase: "ready",
   x: HOLE_X,
   y: ICE_TOP - 26,
   targetX: HOLE_X,
-  stage: 1,
+  stage: startStage(hole),
   bonus: 0,
-  frayed: false,
+  magnet: false,
+  scooped: new Set(),
   merges: 0,
   slow: 0,
-  surge: 0,
   kick: 0,
   timer: 0,
   auto: false,
@@ -201,6 +220,9 @@ function addFish(game: Fishing, stage: number, fish: Partial<Fish>): Fish {
   game.fish.push(added)
   return added
 }
+
+/** Fish change their depth, so that none stays out of reach of a good cast. */
+const driftSpeed = (rng: Rng): number => (rng() < 0.5 ? -1 : 1) * (10 + rng() * 8)
 
 const swimSpeed = (stage: number, rng: Rng): number => (62 - stage * 7) * (0.75 + rng() * 0.6)
 
@@ -239,6 +261,7 @@ function restock(game: Fishing, rng: Rng, fromEdge: boolean): void {
       addFish(game, stage, {
         ...roomySpot(game, candidates),
         vx: side * swimSpeed(stage, rng),
+        vy: driftSpeed(rng),
         ...rollLuck(game, rng),
       })
     }
@@ -250,7 +273,7 @@ export function createFishing(rng: Rng, seaFloor: number): Fishing {
     seaFloor,
     fish: [],
     nextId: 1,
-    hook: freshHook(),
+    hook: freshHook(START_HOLE),
     hole: START_HOLE,
     score: 0,
     best: 1,
@@ -270,11 +293,17 @@ export function createFishing(rng: Rng, seaFloor: number): Fishing {
   return game
 }
 
+/** Another match would make the hung fish too big for the ice. */
+const isFull = ({ hook, hole }: Fishing): boolean => fitOf(hook.stage, hole) !== "fits"
+
 /** Compare the hung fish and a swimming fish as ellipses. */
-export function touches(hook: Hook, fish: Fish): boolean {
+export function touches(game: Fishing, fish: Fish): boolean {
+  const { hook } = game
   const reachX = (girthOf(hook.stage) + lengthOf(fish.stage)) / 2
   const reachY = (lengthOf(hook.stage) + girthOf(fish.stage)) / 2
-  return Math.hypot((fish.x - hook.x) / reachX, (fish.y - hook.y) / reachY) < HIT_RATIO
+  const unwanted = fish.stage > hook.stage || (fish.stage === hook.stage && isFull(game))
+  const ratio = unwanted ? THREAT_HIT_RATIO : MATCH_HIT_RATIO
+  return Math.hypot((fish.x - hook.x) / reachX, (fish.y - hook.y) / reachY) < ratio
 }
 
 function meet(game: Fishing, fish: Fish, events: FishEvent[]): void {
@@ -287,10 +316,19 @@ function meet(game: Fishing, fish: Fish, events: FishEvent[]): void {
     hook.bonus += fish.treasure ? TREASURE_BONUS : fish.gold ? 1 : 0
     if (fish.treasure) game.timeLeft = Math.min(RUSH_S, game.timeLeft + TREASURE_S)
     game.best = Math.max(game.best, hook.stage)
+    // A longer fish right below the ice stays deep enough to swim to the hole.
+    const way = (Math.abs(hook.x - HOLE_X) / (HOLE_X - EDGE)) * FUNNEL_REACH
+    hook.y = Math.max(hook.y, ICE_BOTTOM + lengthOf(hook.stage) / 2 + way)
     const { x, y, stage } = hook
     events.push({ kind: "eat", x, y, stage, gold: hook.bonus > 0, treasure: fish.treasure })
   } else if (fish.stage < hook.stage || game.frenzyLeft > 0) {
-    if (Math.abs(fish.push) < 20) events.push({ kind: "nudge", x: fish.x, y: fish.y })
+    if (Math.abs(fish.push) < 20) {
+      const pays = fish.stage < hook.stage && !hook.scooped.has(fish.id)
+      const points = pays ? fish.stage * SCOOP_POINTS : 0
+      if (pays) hook.scooped.add(fish.id)
+      game.score += points
+      events.push({ kind: "nudge", x: fish.x, y: fish.y, points })
+    }
     fish.push = (fish.x < hook.x ? -1 : 1) * 190
   } else {
     const side = hook.x < fish.x ? -1 : 1
@@ -301,26 +339,10 @@ function meet(game: Fishing, fish: Fish, events: FishEvent[]): void {
   }
 }
 
-function crack(game: Fishing, rng: Rng, events: FishEvent[]): void {
-  const { hook } = game
-  events.push({ kind: "crack", stage: hook.stage, hole: game.hole + 1 })
-  game.hole += 1
+function crack(game: Fishing, events: FishEvent[]): void {
+  game.hole = Math.min(TOP_FISH, game.hole + 1)
   game.cracks += 1
-  hook.stage -= 1
-  hook.bonus += 1
-  hook.frayed = true
-  hook.phase = "knock"
-  hook.timer = KNOCK_S
-  hook.slow = 0
-  hook.kick = 0
-  const side = rng() < 0.5 ? -1 : 1
-  addFish(game, hook.stage, {
-    x: HOLE_X - side * 104,
-    y: depthY(game, 0.12),
-    vx: side * 62,
-    vy: (game.seaFloor - ICE_BOTTOM) * 0.13,
-    gold: true,
-  })
+  events.push({ kind: "crack", stage: game.hook.stage, hole: game.hole })
 }
 
 function countStreak(game: Fishing, events: FishEvent[]): void {
@@ -332,32 +354,55 @@ function countStreak(game: Fishing, events: FishEvent[]): void {
   events.push({ kind: "frenzy" })
 }
 
+function land(game: Fishing, events: FishEvent[]): void {
+  const { hook } = game
+  game.streak = game.streakLeft > 0 ? game.streak + 1 : 1
+  const score = Math.round(potOf(game) * streakRate(game.streak))
+  game.score += score
+  game.caught += 1
+  const { stage, bonus } = hook
+  events.push({ kind: "land", stage, bonus, score, streak: game.streak })
+  countStreak(game, events)
+  hook.phase = "land"
+  hook.timer = LAND_S
+}
+
+/** The giant breaks the line, and swims away as a golden target for a later cast. */
+function snap(game: Fishing, rng: Rng, events: FishEvent[]): void {
+  const { hook } = game
+  events.push({ kind: "snap", x: hook.x, y: hook.y, stage: hook.stage })
+  game.streak = 0
+  game.streakLeft = 0
+  const side = rng() < 0.5 ? -1 : 1
+  const stage = Math.min(TOP_FISH - 1, hook.stage)
+  addFish(game, stage, {
+    x: HOLE_X + side * 60,
+    y: depthY(game, ESCAPE_DEPTH),
+    vx: side * 70,
+    vy: driftSpeed(rng),
+    gold: true,
+  })
+  hook.phase = "snap"
+  hook.timer = SNAP_S
+}
+
 function reachHole(game: Fishing, rng: Rng, events: FishEvent[]): void {
   const { hook } = game
+  hook.x = HOLE_X
   hook.y = ICE_BOTTOM + lengthOf(hook.stage) / 2
-  if (hook.stage <= game.hole) {
-    game.streak = game.streakLeft > 0 ? game.streak + 1 : 1
-    const score = Math.round(potOf(game) * streakRate(game.streak))
-    game.score += score
-    game.caught += 1
-    const { stage, bonus } = hook
-    events.push({ kind: "land", stage, bonus, score, streak: game.streak })
-    countStreak(game, events)
+  const fit = fitOf(hook.stage, game.hole)
+  if (fit === "fits") {
+    land(game, events)
+    // The biggest fish through the widest hole starts the climb again from the middle.
     if (hook.stage === TOP_FISH) game.hole = RESET_HOLE
-    hook.phase = "land"
-    hook.timer = LAND_S
-  } else if (hook.frayed) {
-    events.push({ kind: "snap", x: hook.x, y: hook.y, stage: hook.stage })
-    game.streak = 0
-    game.streakLeft = 0
-    if (hook.stage < TOP_FISH) {
-      const vx = (rng() < 0.5 ? -1 : 1) * 70
-      addFish(game, hook.stage, { x: hook.x, y: hook.y, vx, vy: 60 })
-    }
-    hook.phase = "snap"
-    hook.timer = SNAP_S
+    return
+  }
+  crack(game, events)
+  if (fit === "smash") {
+    hook.bonus += 1
+    land(game, events)
   } else {
-    crack(game, rng, events)
+    snap(game, rng, events)
   }
 }
 
@@ -376,10 +421,28 @@ function steerHook(hook: Hook, input: FishInput, dt: number): void {
   hook.x = Math.max(EDGE, Math.min(WIDTH - EDGE, hook.x))
 }
 
-/** Narrow the path near the hole so that the line always goes through it. */
+/** Lead the line to the middle of the hole right below the ice. */
 function funnel(hook: Hook, top: number): void {
-  const room = Math.max(0, top - ICE_BOTTOM) * 1.5
+  const near = Math.max(0, top - ICE_BOTTOM) / FUNNEL_REACH
+  if (near >= 1) return
+  const room = near * (HOLE_X - EDGE)
   hook.x = Math.max(HOLE_X - room, Math.min(HOLE_X + room, hook.x))
+}
+
+/** A perfect cast draws matching fish to the hook, until another one would be too much. */
+function attract(game: Fishing, dt: number): void {
+  const { hook } = game
+  if (!hook.magnet || isFull(game)) return
+  for (const fish of game.fish) {
+    if (fish.stage !== hook.stage || fish.calm > 0) continue
+    const dx = hook.x - fish.x
+    const dy = hook.y - fish.y
+    const far = Math.hypot(dx, dy)
+    if (far === 0 || far > MAGNET_REACH) continue
+    const step = Math.min(far, MAGNET_SPEED * dt)
+    fish.x += (dx / far) * step
+    fish.y += (dy / far) * step
+  }
 }
 
 function moveHook(game: Fishing, input: FishInput, dt: number, rng: Rng, events: FishEvent[]) {
@@ -401,7 +464,7 @@ function moveHook(game: Fishing, input: FishInput, dt: number, rng: Rng, events:
     if (hook.y >= limit || released) {
       if (released && hook.y < limit && inCurrent(game, hook.y)) {
         hook.bonus += 1
-        hook.surge = SURGE_S
+        hook.magnet = true
         events.push({ kind: "perfect", x: hook.x, y: hook.y })
       }
       hook.y = Math.min(hook.y, limit)
@@ -410,38 +473,31 @@ function moveHook(game: Fishing, input: FishInput, dt: number, rng: Rng, events:
   } else if (hook.phase === "rise") {
     steerHook(hook, input, dt)
     hook.slow = Math.max(0, hook.slow - dt)
-    const surge = hook.surge > 0 ? SURGE_SPEED : 0
-    hook.surge = Math.max(0, hook.surge - dt)
-    const speed = RISE_SPEED + RISE_BOOST * hook.merges + surge
+    const speed = RISE_SPEED + RISE_BOOST * hook.merges
     hook.y -= speed * (hook.slow > 0 ? BONK_SLOW : 1) * dt
+    attract(game, dt)
     game.fish.forEach((fish) => {
-      if (fish.calm <= 0 && touches(hook, fish)) meet(game, fish, events)
+      if (fish.calm <= 0 && touches(game, fish)) meet(game, fish, events)
     })
     const top = hook.y - lengthOf(hook.stage) / 2
     funnel(hook, top)
     if (top <= ICE_BOTTOM) reachHole(game, rng, events)
   } else {
     hook.timer -= dt
-    if (hook.phase === "knock") {
-      const goal = depthY(game, KNOCK_DEPTH)
-      hook.y += (goal - hook.y) * Math.min(1, 13 * dt)
-      steerHook(hook, input, dt)
-    }
-    if (hook.timer > 0) return
-    if (hook.phase === "knock") hook.phase = "rise"
-    else game.hook = freshHook()
+    if (hook.timer <= 0) game.hook = freshHook(game.hole)
   }
 }
 
 function moveFish(game: Fishing, dt: number): void {
-  const calmY = depthY(game, 0.36)
   for (const fish of game.fish) {
     fish.age += dt
     fish.calm = Math.max(0, fish.calm - dt)
     fish.push *= Math.exp(-5 * dt)
     fish.x += (fish.vx + fish.push) * dt
     fish.y += fish.vy * dt
-    if (fish.vy > 0 && fish.y > calmY) fish.vy *= Math.exp(-6 * dt)
+    const [top, bottom] = BANDS[fish.stage - 1]!
+    if (fish.y < depthY(game, top)) fish.vy = Math.abs(fish.vy)
+    if (fish.y > depthY(game, bottom)) fish.vy = -Math.abs(fish.vy)
     const outside = lengthOf(fish.stage) * 0.6
     if (fish.x < -outside && fish.vx < 0) fish.vx *= -1
     if (fish.x > WIDTH + outside && fish.vx > 0) fish.vx *= -1

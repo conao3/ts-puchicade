@@ -7,7 +7,7 @@ import { createTicker } from "../shared/ticker.ts"
 import { fitView, floorFor, toField } from "../shared/view.ts"
 import { feedFishing } from "./effects.ts"
 import { drawFishIcon } from "./fish.ts"
-import { TOP_FISH, createFishing, stepFishing } from "./rules.ts"
+import { TOP_FISH, createFishing, fitOf, stepFishing } from "./rules.ts"
 import type { FishInput, Fishing } from "./rules.ts"
 import { drawSeaScene } from "./scene.ts"
 
@@ -28,13 +28,12 @@ const WORDS = {
     treasure: "+5秒!",
     streak: (count: number) => `${count} 連続!`,
     ready: "長押しで潜り、離すと巻く",
-    dive: "離した所から巻き上げ",
-    snapped: "糸切れ! すぐ付け直す",
+    dive: "光る帯で離すとナイスキャスト",
+    snapped: "糸切れ! 穴が広がり黄金魚が出た",
     landed: "釣れた!",
-    chase: "同じ魚を追え! 次も通る",
-    dodge: "同じ魚を避けて穴へ!",
-    thick: "太すぎ! 氷を割れ",
-    steer: "左右に動かし同じ魚へ",
+    fits: "同じ魚に当てて育てる",
+    smash: "穴を割り広げて一撃ゲット!",
+    greedy: "太すぎ! 糸が切れるので注意",
   },
   en: {
     crack: "CRASH!",
@@ -46,13 +45,12 @@ const WORDS = {
     treasure: "+5s!",
     streak: (count: number) => `${count} STREAK!`,
     ready: "Hold to dive, release to reel in",
-    dive: "Release to start reeling",
-    snapped: "Line snapped! New line coming",
+    dive: "Release in the glow for a bonus",
+    snapped: "Line snapped! Golden fish loose",
     landed: "Got it!",
-    chase: "Catch one more match! It will fit",
-    dodge: "Dodge matching fish, head for the hole!",
-    thick: "Too fat for the hole! Break the ice",
-    steer: "Slide sideways into a matching fish",
+    fits: "Steer into matching fish to grow",
+    smash: "Ready to smash the ice hole!",
+    greedy: "Too big! Line will snap on the ice",
   },
 } satisfies Record<Lang, object>
 
@@ -61,10 +59,9 @@ function hintOf({ hook, hole }: Fishing, words: (typeof WORDS)[Lang]): string {
   if (hook.phase === "dive") return words.dive
   if (hook.phase === "snap") return words.snapped
   if (hook.phase === "land") return words.landed
-  if (hook.frayed && hook.stage + 1 === hole) return words.chase
-  if (hook.frayed && hook.stage === hole) return words.dodge
-  if (hook.stage > hole) return words.thick
-  return words.steer
+  const fit = fitOf(hook.stage, hole)
+  if (fit === "smash") return words.smash
+  return fit === "snap" ? words.greedy : words.fits
 }
 
 export const keys: ReadonlySet<string> = new Set([

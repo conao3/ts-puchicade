@@ -8,9 +8,9 @@ import { fitView, floorFor, toField } from "../shared/view.ts"
 import type { Vec } from "../shared/view.ts"
 import { drawStageIcon } from "../stack/creature.ts"
 import { feedWorld } from "../stack/effects.ts"
-import { STEP_S, TOP_STAGE, dangerOf, stepWorld } from "../stack/world.ts"
+import { STEP_S, TOP_STAGE, dangerOf } from "../stack/world.ts"
 import type { WorldEvent } from "../stack/world.ts"
-import { createPlug, tapPlug } from "./rules.ts"
+import { createPlug, stepPlug, tapPlug } from "./rules.ts"
 import { FLIGHT_S, drawCorkScene } from "./scene.ts"
 import type { Flight } from "./scene.ts"
 
@@ -21,7 +21,8 @@ const WORDS = {
     risk: "ハイリスク!",
     star: "スター x3!",
     direct: "ダイレクト!",
-    pull: "白い輪のスライムをタップで抜く",
+    charge: "スター点火!",
+    pull: "小さいスライムをタップで抜く",
     drop: "落とす場所をタップ",
   },
   en: {
@@ -30,7 +31,8 @@ const WORDS = {
     risk: "HIGH RISK!",
     star: "STAR x3!",
     direct: "DIRECT!",
-    pull: "Tap a white-ringed slime to pull it",
+    charge: "STAR CHARGE!",
+    pull: "Tap a small slime to pull it",
     drop: "Tap a spot to drop it",
   },
 } satisfies Record<Lang, object>
@@ -44,7 +46,10 @@ export function open({ size: firstSize, seed, lang }: OpenOptions): Play {
   const { world } = plug
   const fx = createFx()
   const tick = createTicker(STEP_S)
-  let dropX: number | null = null
+  /** Where the drop would go: under the press, or under a mouse that only hovers. */
+  let aimX: number | null = null
+  /** Only a press that began with a full pocket drops on its release. */
+  let armed = false
   let flight: Flight | null = null
   let pulls = 0
 
@@ -53,6 +58,7 @@ export function open({ size: firstSize, seed, lang }: OpenOptions): Play {
   const feed = (events: WorldEvent[]) => {
     feedWorld(fx, events, WORDS[lang()])
     for (const event of events) {
+      if (event.kind === "drop") flight = null
       if (event.kind !== "pull") continue
       const { stage, x, y, r } = event
       flight = { stage, x, y, r, life: FLIGHT_S }
@@ -67,25 +73,29 @@ export function open({ size: firstSize, seed, lang }: OpenOptions): Play {
     // The tap that pulls a creature must not drop it as well.
     press: (at) => {
       const point = field(at)
-      if (plug.pocket === null) feed(tapPlug(plug, point))
-      else dropX = point.x
+      armed = plug.pocket !== null
+      if (armed) aimX = point.x
+      else feed(tapPlug(plug, point))
     },
     move: (at, drag) => {
-      if (drag && dropX !== null) dropX = field(at).x
+      if (armed || !drag || drag.mouse) aimX = field(at).x
     },
-    release: () => {
-      if (dropX !== null) feed(tapPlug(plug, { x: dropX, y: 0 }))
-      dropX = null
+    release: (_at, drag) => {
+      if (armed && aimX !== null) feed(tapPlug(plug, { x: aimX, y: 0 }))
+      armed = false
+      if (!drag.mouse) aimX = null
     },
     cancel: () => {
-      dropX = null
+      armed = false
+      aimX = null
     },
-    step: (seconds) => tick(thaw(fx, seconds), () => feed(stepWorld(world, rng))),
+    step: (seconds) => tick(thaw(fx, seconds), () => feed(stepPlug(plug, rng))),
     draw: (ctx, seconds, calm) => {
       updateFx(fx, seconds)
       if (flight) flight.life -= seconds
       if (flight && flight.life <= 0) flight = null
-      const scene = { view: view(), plug, dropX, flight, invite: pulls === 0 }
+      const invite = pulls === 0
+      const scene = { view: view(), plug, dropX: aimX, armed, flight, invite }
       paint(ctx, size, fx, calm, () => drawCorkScene(ctx, scene, fx, seconds))
       drawStrip(ctx, size.width, { count: TOP_STAGE, best: world.best, drawIcon })
     },
