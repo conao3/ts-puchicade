@@ -19,6 +19,7 @@ import type { FishEvent } from "./rules.ts"
 
 export type Words = {
   crack: string
+  bonk: string
   snap: string
   jackpot: string
   gold: (times: number) => string
@@ -170,7 +171,7 @@ export function feedFishing(
         ring(fx, event, 6, 48, "#ff7a5c", 0.3)
         scatter(fx, event, 8, 380, ["#ffb199", "#ffffff"], { kind: "streak", pull: 0 })
         scatter(fx, event, 7, 190, SPRAY, { kind: "bubble", pull: -200 })
-        popup(fx, "BONK!", { x: event.x, y: event.y - 8 }, 26, "#ffb199")
+        popup(fx, words.bonk, { x: event.x, y: event.y - 8 }, 24, "#ffb199")
         break
       case "nudge":
         playBonk(false)

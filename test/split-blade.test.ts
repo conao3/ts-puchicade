@@ -486,7 +486,14 @@ describe("perfect timing", () => {
 })
 
 describe("stack effects", () => {
-  const WORDS = { burst: "B", fever: "F", risk: "R", star: "S", direct: "D" }
+  const WORDS = {
+    burst: "B",
+    chain: (count: number) => `${count}C`,
+    fever: "F",
+    risk: "R",
+    star: "S",
+    direct: "D",
+  }
 
   it("names the bonuses, and draws every state", () => {
     const world = worldOf([...BLADE_LAYOUT, { stage: 2, x: 180, h: FLOOR - 60 }])

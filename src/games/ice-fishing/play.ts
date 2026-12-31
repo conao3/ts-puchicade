@@ -19,7 +19,8 @@ const TOUCH_GAIN = 1.4
 
 const WORDS = {
   ja: {
-    crack: "ガシャーン!",
+    crack: "氷ブレイク!",
+    bonk: "弾かれた!",
     snap: "糸切れ!",
     jackpot: "大漁!",
     gold: (times: number) => `黄金 x${times}`,
@@ -32,11 +33,12 @@ const WORDS = {
     snapped: "糸切れ! 穴が広がり黄金魚が出た",
     landed: "釣れた!",
     fits: "同じ魚に当てて育てる",
-    smash: "穴を割り広げて一撃ゲット!",
-    greedy: "太すぎ! 糸が切れるので注意",
+    smash: "そのまま氷を割って釣り上げよう!",
+    greedy: "大きすぎ! 糸が切れるので注意",
   },
   en: {
-    crack: "CRASH!",
+    crack: "ICE BREAK!",
+    bonk: "BUMP!",
     snap: "SNAP!",
     jackpot: "BIG CATCH!",
     gold: (times: number) => `GOLD x${times}`,

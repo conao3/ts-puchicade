@@ -474,6 +474,7 @@ describe("ice fishing luck", () => {
   it("names every reward, and keeps the words of a smash apart", () => {
     const words = {
       crack: "C",
+      bonk: "B",
       snap: "N",
       jackpot: "J",
       gold: (times: number) => `G${times}`,
@@ -510,7 +511,7 @@ describe("ice fishing luck", () => {
       { kind: "splash", x: HOLE_X },
       { kind: "over" },
     ])
-    expect(rest.popups.map(({ text }) => text)).toEqual(["T", "P", "G2", "+5", "BONK!"])
+    expect(rest.popups.map(({ text }) => text)).toEqual(["T", "P", "G2", "+5", "B"])
     const kinds = new Set([smash, torn, rest].flatMap(({ sparks }) => sparks.map((s) => s.kind)))
     for (const kind of ["bubble", "star", "streak", "shard", "confetti", "orb"]) {
       expect(kinds).toContain(kind)

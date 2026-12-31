@@ -18,6 +18,7 @@ import type { WorldEvent } from "./world.ts"
 
 export type StackWords = {
   burst: string
+  chain: (count: number) => string
   fever: string
   risk: string
   star: string
@@ -121,7 +122,7 @@ export function feedWorld(fx: Fx, events: readonly WorldEvent[], words: StackWor
         feedBonus(fx, event, words)
         if (event.chain < 2) break
         const size = 24 + Math.min(14, event.chain * 2)
-        popup(fx, `${event.chain} CHAIN!`, { x, y: y - r * 0.6 }, size, "#fff27a")
+        popup(fx, words.chain(event.chain), { x, y: y - r * 0.6 }, size, "#fff27a")
         break
       }
       case "burst":
