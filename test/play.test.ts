@@ -257,6 +257,21 @@ describe("machine", () => {
   const record = () => JSON.parse(stored.get("games.fake.v1") ?? "null") as unknown
   const { ctx } = fakeCanvas()
 
+  it("tells one run from the next, and when somebody plays", () => {
+    const { machine, end } = fakeGame()
+    const first = machine.runs()
+    expect(machine.isActive()).toBe(false)
+    machine.pointerDown(1, { x: 1, y: 1 }, false)
+    expect(machine.isActive()).toBe(true)
+    end()
+    machine.frame(ctx, 0.01, false)
+    expect(machine.isActive()).toBe(false)
+    expect(machine.runs()).toBe(first)
+    machine.restart()
+    expect(machine.runs()).toBe(first + 1)
+    expect(machine.isActive()).toBe(false)
+  })
+
   it("recovers from a press that never ended", () => {
     const { machine, calls } = fakeGame()
     machine.pointerDown(1, at, false)

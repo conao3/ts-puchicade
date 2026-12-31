@@ -4,15 +4,15 @@ import { reportPlays } from "../api/client.ts"
 import type { GameEntry } from "../games/registry.ts"
 import { loadPlay } from "../games/modules.ts"
 import { unlockSound } from "../games/shared/sound.ts"
+import { canvasRatio, capCanvasRatio } from "../games/shared/sprites.ts"
 import { DESKTOP_QUERY } from "../site.ts"
 import type { Lang } from "../site.ts"
+import { LOW_PIXEL_RATIO, createFrameWatch } from "./frameWatch.ts"
 import { createMachine } from "./machine.ts"
 import type { Machine } from "./machine.ts"
 import type { PlayModule } from "./play.ts"
 import { createRunTelemetry } from "./telemetry.ts"
 import type { RunTelemetry } from "./telemetry.ts"
-
-const MAX_PIXEL_RATIO = 2
 
 function pointOf(event: PointerEvent<HTMLElement>) {
   const { left, top } = event.currentTarget.getBoundingClientRect()
@@ -79,18 +79,29 @@ function runOn(
   let handle = 0
   let last = performance.now()
   let paused = initialPaused
+  const watch = createFrameWatch()
+  let run = machine.runs()
 
   const draw = (seconds: number) => {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     machine.frame(ctx, seconds, calm.matches)
   }
   const resize = () => {
-    ratio = Math.min(MAX_PIXEL_RATIO, devicePixelRatio)
+    ratio = canvasRatio()
     canvas.width = Math.round(canvas.clientWidth * ratio)
     canvas.height = Math.round(canvas.clientHeight * ratio)
     machine.resize({ width: canvas.clientWidth, height: canvas.clientHeight })
     // Resizing clears the canvas, and a waiting game would stay blank.
     draw(0)
+  }
+  /** Only between two runs, so that the picture never changes while somebody plays. */
+  const startRun = () => {
+    run = machine.runs()
+    const lower = watch.isSlow() && canvasRatio() > LOW_PIXEL_RATIO
+    watch.restart()
+    if (!lower) return
+    capCanvasRatio(LOW_PIXEL_RATIO)
+    resize()
   }
   const loop = (now: number) => {
     if (paused) {
@@ -100,6 +111,8 @@ function runOn(
     handle = requestAnimationFrame(loop)
     const elapsed = (now - last) / 1000
     last = now
+    if (machine.runs() !== run) startRun()
+    else if (machine.isActive()) watch.add(elapsed)
     draw(elapsed)
   }
   const setPaused = (next: boolean) => {

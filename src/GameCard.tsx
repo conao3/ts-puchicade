@@ -25,11 +25,14 @@ export function GameCard({
   game,
   lang,
   stats,
+  lazy = false,
 }: {
   game: GameEntry
   lang: Lang
   /** null keeps the space free until the counts arrive. */
   stats?: GameStats | null
+  /** Load the picture only when it comes near the screen. */
+  lazy?: boolean
 }) {
   const t = COPY[lang]
   const { name, tagline, controls } = game.copy[lang]
@@ -39,7 +42,15 @@ export function GameCard({
   return (
     <article className="card">
       <div className="thumb" style={{ backgroundColor: game.color }}>
-        <img src={thumbnailOf(game.slug)} alt="" width={800} height={500} className="size-full" />
+        <img
+          src={thumbnailOf(game.slug)}
+          alt=""
+          width={800}
+          height={500}
+          loading={lazy ? "lazy" : "eager"}
+          decoding="async"
+          className="size-full"
+        />
         {best > 0 && (
           <p className="best">
             {t.best} <strong className="tabular-nums">{formatScore(best)}</strong>

@@ -45,8 +45,9 @@ type Span = { left: number; right: number; bottom: number }
 const anglerSprite = loadSprite(anglerUrl)
 const skyBackdrop = loadSprite(bgSkyUrl)
 const seaBackdrop = loadSprite(bgSeaUrl)
-const skyCache = cachedLayer()
-const seaCache = cachedLayer()
+const backdropCache = cachedLayer()
+/** How far the scene goes past every edge of the canvas, in field units. */
+const MARGIN = 20
 const ANGLER_PX = 96
 /** The end of the rod in the picture, from its top left corner. */
 const ROD_TIP = { x: 230.5 / 256, y: 54.5 / 256 }
@@ -119,18 +120,8 @@ function paintSeaBackdrop(
   ctx.restore()
 }
 
-function drawWater(ctx: Ctx, game: Fishing, span: Span, viewScale: number, time: number): void {
+function drawWater(ctx: Ctx, game: Fishing, span: Span, time: number): void {
   const width = span.right - span.left
-  const waterHeight = span.bottom - ICE_TOP
-  const sea = seaBackdrop()
-  const key = `${span.left.toFixed(1)}:${span.right.toFixed(1)}:${span.bottom.toFixed(1)}:${game.seaFloor}:${sea ? sea.src : ""}`
-  const layer = seaCache(key, width, waterHeight, viewScale, (offscreen) => {
-    offscreen.translate(-span.left, -ICE_TOP)
-    paintSeaBackdrop(offscreen, game.seaFloor, span, sea)
-  })
-  if (layer) ctx.drawImage(layer, span.left, ICE_TOP, width, waterHeight)
-  else paintSeaBackdrop(ctx, game.seaFloor, span, sea)
-
   const half = holeWidth(game) / 2
   const beam = ctx.createLinearGradient(0, ICE_BOTTOM, 0, game.seaFloor)
   beam.addColorStop(0, "rgb(214 250 255 / 0.26)")
@@ -151,7 +142,7 @@ function drawWater(ctx: Ctx, game: Fishing, span: Span, viewScale: number, time:
     drawBubble(ctx, { x, y }, 2.2 + (index % 4) * 1.2, 0.6)
   }
 
-  if (!sea) {
+  if (!seaBackdrop()) {
     ctx.fillStyle = "#f0d28a"
     ctx.beginPath()
     ctx.moveTo(span.left, span.bottom)
@@ -502,17 +493,19 @@ function paintSky(ctx: Ctx, span: Span, top: number, picture: HTMLImageElement |
   ctx.globalAlpha = 1
 }
 
-function drawSky(ctx: Ctx, span: Span, top: number, viewScale: number): void {
-  const width = span.right - span.left
-  const height = ICE_TOP - top + 1
-  const picture = skyBackdrop()
-  const key = `${span.left.toFixed(1)}:${span.right.toFixed(1)}:${top.toFixed(1)}:${picture ? picture.src : ""}`
-  const layer = skyCache(key, width, height, viewScale, (offscreen) => {
-    offscreen.translate(-span.left, -top)
-    paintSky(offscreen, span, top, picture)
-  })
-  if (layer) ctx.drawImage(layer, span.left, top, width, height)
-  else paintSky(ctx, span, top, picture)
+/** The sky and the water, as one picture of the size of the canvas. */
+function drawBackdrop(ctx: Ctx, view: View, span: Span, seaFloor: number): void {
+  const sky = skyBackdrop()
+  const sea = seaBackdrop()
+  const { width, height, scale } = view
+  const [left, top] = [-view.left / scale, -view.top / scale]
+  const key = `${width}x${height}:${seaFloor}:${sky ? sky.src : ""}:${sea ? sea.src : ""}`
+  const paint = (layer: Ctx) => {
+    paintSky(layer, span, top - MARGIN, sky)
+    paintSeaBackdrop(layer, seaFloor, span, sea)
+  }
+  const box = { x: left, y: top, width: width / scale, height: height / scale }
+  if (!backdropCache(ctx, key, view, box, paint)) paint(ctx)
 }
 
 function drawIce(ctx: Ctx, game: Fishing, span: Span, time: number): void {
@@ -808,12 +801,12 @@ export function drawSeaScene(ctx: Ctx, view: View, game: Fishing, fx: Fx): void 
   ctx.translate(view.left, view.top)
   ctx.scale(view.scale, view.scale)
   const span = {
-    left: -view.left / view.scale - 20,
-    right: (view.width - view.left) / view.scale + 20,
-    bottom: (view.height - view.top) / view.scale + 20,
+    left: -view.left / view.scale - MARGIN,
+    right: (view.width - view.left) / view.scale + MARGIN,
+    bottom: (view.height - view.top) / view.scale + MARGIN,
   }
-  drawSky(ctx, span, -view.top / view.scale - 20, view.scale)
-  drawWater(ctx, game, span, view.scale, time)
+  drawBackdrop(ctx, view, span, game.seaFloor)
+  drawWater(ctx, game, span, time)
   drawCurrent(ctx, game, span, time)
   drawFrenzyWater(ctx, game, span, time)
   for (const fish of game.fish.toSorted((a, b) => b.stage - a.stage)) {

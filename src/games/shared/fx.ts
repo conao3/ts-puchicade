@@ -75,12 +75,15 @@ const POPUP_S = 1.05
 /** Time left for words that newer ones cover. */
 const GIVE_WAY_S = 0.2
 const STREAK_S = 0.26
-const MAX_SPARKS = 380
+/** More things at once only cover each other, and cost frames when bursts meet. */
+export const MAX_SPARKS = 200
+export const MAX_FLARES = 2
+export const MAX_RINGS = 9
 const MAX_SHAKE = 14
 /** A ring that grows by more than this leaves an echo inside. */
 const ECHO_REACH = 70
 /** With more rings than this, each one gets a simpler light. They light up each other. */
-const CROWD = 6
+const CROWD = 3
 const TURN = Math.PI * 2
 const FONT =
   '"Hiragino Maru Gothic ProN", "M PLUS Rounded 1c", "BIZ UDPGothic", "Arial Rounded MT Bold", system-ui, sans-serif'
@@ -199,20 +202,44 @@ export function thaw(fx: Fx, seconds: number): number {
   return running
 }
 
-const alive = <T extends { life: number }>(items: T[], dt: number): T[] => {
-  for (const item of items) item.life -= dt
-  return items.filter(({ life }) => life > 0)
+/** Age the items, and take the finished ones out of the list. */
+export function elapse(items: { life: number }[], dt: number): void {
+  let kept = 0
+  for (const item of items) {
+    item.life -= dt
+    if (item.life <= 0) continue
+    items[kept] = item
+    kept += 1
+  }
+  items.length = kept
 }
+
+/** Take the weakest items out until the rest fits. Between equal ones, the oldest goes. */
+export function trim<T>(items: T[], most: number, strength: (item: T) => number): void {
+  const extra = items.length - most
+  if (extra <= 0) return
+  const weak = new Set(items.toSorted((a, b) => strength(a) - strength(b)).slice(0, extra))
+  let kept = 0
+  for (const item of items) {
+    if (weak.has(item)) continue
+    items[kept] = item
+    kept += 1
+  }
+  items.length = kept
+}
+
+const freshness = ({ life, span }: { life: number; span: number }): number => life / span
+const glare = ({ life, span, radius }: Flare): number => (life / span) * radius
 
 export function updateFx(fx: Fx, dt: number): void {
   fx.time += dt
   fx.shake = Math.max(0, fx.shake - (fx.shake * 7 + 4) * dt)
   fx.flash = Math.max(0, fx.flash - dt * 3)
-  fx.sparks = alive(fx.sparks, dt).slice(-MAX_SPARKS)
-  fx.rings = alive(fx.rings, dt)
-  fx.flares = alive(fx.flares, dt)
-  fx.popups = alive(fx.popups, dt)
-  fx.streaks = alive(fx.streaks, dt)
+  for (const items of [fx.sparks, fx.rings, fx.flares, fx.popups, fx.streaks]) elapse(items, dt)
+  // A spark that is nearly gone is missed the least.
+  trim(fx.sparks, MAX_SPARKS, ({ life }) => life)
+  trim(fx.rings, MAX_RINGS, freshness)
+  trim(fx.flares, MAX_FLARES, glare)
   for (const spark of fx.sparks) {
     const keep = Math.exp(-(spark.drag ?? 0) * dt)
     spark.vx *= keep
@@ -258,31 +285,38 @@ export function paint(ctx: Ctx, size: Size, fx: Fx, calm: boolean, scene: () => 
   if (fx.flash > 0 && !calm) drawFlash(ctx, size, Math.min(1, fx.flash))
 }
 
-function drawRing(ctx: Ctx, { x, y, from, to, life, span, color }: Ring, crowded: boolean): void {
-  const t = 1 - life / span
-  const left = 1 - t
-  const radiusAt = (time: number) => Math.max(0.1, from + (to - from) * (1 - (1 - time) ** 3))
-  const stroke = (radius: number, style: string, width: number) => {
-    ctx.strokeStyle = style
-    ctx.lineWidth = Math.max(0.1, width)
-    ctx.beginPath()
-    ctx.arc(x, y, radius, 0, TURN)
-    ctx.stroke()
-  }
-  const radius = radiusAt(t)
-  additive(ctx, () => {
-    stroke(radius, fade(color, 0.36 * left), 11 * left)
-    if (crowded) return
-    stroke(radius, fade(color, 0.2 * left), 20 * left)
-    if (to - from > ECHO_REACH && t > 0.14) {
-      stroke(radiusAt(t - 0.14) * 0.86, fade(color, 0.4 * left), 3.5 * left)
-    }
-  })
-  stroke(radius, fade(color, Math.min(1, left * 1.7)), 5.5 * left ** 1.3)
-  stroke(radius, fade("#ffffff", Math.min(1, left * 1.5)), 2.2 * left ** 1.3)
+const radiusAt = ({ from, to }: Ring, t: number): number =>
+  Math.max(0.1, from + (to - from) * (1 - (1 - t) ** 3))
+
+function strokeRing(ctx: Ctx, { x, y }: Ring, r: number, style: string, width: number): void {
+  ctx.strokeStyle = style
+  ctx.lineWidth = Math.max(0.1, width)
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, TURN)
+  ctx.stroke()
 }
 
-function drawFlare(ctx: Ctx, item: Flare): void {
+function drawRingLight(ctx: Ctx, item: Ring, crowded: boolean): void {
+  const { from, to, life, span, color } = item
+  const left = life / span
+  const t = 1 - left
+  const radius = radiusAt(item, t)
+  strokeRing(ctx, item, radius, fade(color, 0.36 * left), 11 * left)
+  if (crowded) return
+  strokeRing(ctx, item, radius, fade(color, 0.2 * left), 20 * left)
+  if (to - from > ECHO_REACH && t > 0.14) {
+    strokeRing(ctx, item, radiusAt(item, t - 0.14) * 0.86, fade(color, 0.4 * left), 3.5 * left)
+  }
+}
+
+function drawRing(ctx: Ctx, item: Ring): void {
+  const left = item.life / item.span
+  const radius = radiusAt(item, 1 - left)
+  strokeRing(ctx, item, radius, fade(item.color, Math.min(1, left * 1.7)), 5.5 * left ** 1.3)
+  strokeRing(ctx, item, radius, fade("#ffffff", Math.min(1, left * 1.5)), 2.2 * left ** 1.3)
+}
+
+function drawFlare(ctx: Ctx, item: Flare, wide: boolean): void {
   const left = item.life / item.span
   const reach = item.radius * (0.5 + 0.5 * (1 - left ** 3))
   const light = ctx.createRadialGradient(0, 0, 0, 0, 0, reach)
@@ -292,7 +326,7 @@ function drawFlare(ctx: Ctx, item: Flare): void {
   light.addColorStop(1, fade(item.color, 0))
   ctx.save()
   ctx.translate(item.x, item.y)
-  drawGlow(ctx, { x: 0, y: 0 }, reach * 0.62, item.color, left * 0.42)
+  if (wide) drawGlow(ctx, { x: 0, y: 0 }, reach * 0.62, item.color, left * 0.42)
   ctx.fillStyle = light
   ctx.rotate(item.angle)
   // The rays get thinner while they grow.
@@ -343,48 +377,53 @@ function drawStreak(ctx: Ctx, { x, y, dx, dy, life, color }: Streak): void {
 
 type DrawSpark = (ctx: Ctx, size: number, spark: Spark) => void
 
+function fillDisc(ctx: Ctx, x: number, y: number, r: number, style: string): void {
+  ctx.fillStyle = style
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, TURN)
+  ctx.fill()
+}
+
+function fillStar(ctx: Ctx, size: number, waist: number, style: string): void {
+  ctx.fillStyle = style
+  traceStar(ctx, size, 4, waist)
+  ctx.fill()
+}
+
+/** A needle along the way that the spark flies. */
+function fillNeedle(ctx: Ctx, spark: Spark, scale: number, style: string): void {
+  const length = spark.size * 2 + Math.min(46, Math.hypot(spark.vx, spark.vy) * 0.085)
+  const width = spark.size * (0.35 + 0.65 * (spark.life / spark.span)) * scale
+  ctx.fillStyle = style
+  ctx.beginPath()
+  ctx.moveTo(width, 0)
+  ctx.quadraticCurveTo(0, -width, -length, 0)
+  ctx.quadraticCurveTo(0, width, width, 0)
+  ctx.fill()
+}
+
+/** The light around a particle, which adds to what is below. Solid kinds have none. */
+const DRAW_LIGHT: Partial<Record<SparkKind, DrawSpark>> = {
+  orb: (ctx, size, { color }) => fillDisc(ctx, 0, 0, size * 2.1, fade(color, 0.26)),
+  star: (ctx, size, { color }) => fillStar(ctx, size * 1.6, 0.3, fade(color, 0.3)),
+  streak: (ctx, _size, spark) => fillNeedle(ctx, spark, 2.6, fade(spark.color, 0.35)),
+}
+
 /** Each particle is drawn around the origin. */
-const DRAW_SPARK: Record<Exclude<SparkKind, "streak">, DrawSpark> = {
+const DRAW_SPARK: Record<SparkKind, DrawSpark> = {
   orb: (ctx, size, { color }) => {
-    additive(ctx, () => {
-      for (const [reach, alpha] of [
-        [2.5, 0.14],
-        [1.7, 0.26],
-      ] as const) {
-        ctx.fillStyle = fade(color, alpha)
-        ctx.beginPath()
-        ctx.arc(0, 0, size * reach, 0, TURN)
-        ctx.fill()
-      }
-    })
-    ctx.fillStyle = color
-    ctx.beginPath()
-    ctx.arc(0, 0, size, 0, TURN)
-    ctx.fill()
-    ctx.fillStyle = "#ffffff"
-    ctx.beginPath()
-    ctx.arc(0, 0, size * 0.5, 0, TURN)
-    ctx.fill()
+    fillDisc(ctx, 0, 0, size, color)
+    fillDisc(ctx, 0, 0, size * 0.5, "#ffffff")
   },
-  star: (ctx, size, { color, angle }) => {
-    ctx.rotate(angle)
-    additive(ctx, () => {
-      ctx.fillStyle = fade(color, 0.2)
-      ctx.beginPath()
-      ctx.arc(0, 0, size * 0.85, 0, TURN)
-      ctx.fill()
-      traceStar(ctx, size * 1.6, 4, 0.24)
-      ctx.fill()
-    })
-    traceStar(ctx, size * 1.15, 4, 0.2)
-    ctx.fillStyle = color
-    ctx.fill()
-    traceStar(ctx, size * 0.72, 4, 0.2)
-    ctx.fillStyle = "#ffffff"
-    ctx.fill()
+  star: (ctx, size, { color }) => {
+    fillStar(ctx, size * 1.15, 0.2, color)
+    fillStar(ctx, size * 0.72, 0.2, "#ffffff")
   },
-  shard: (ctx, size, { color, angle }) => {
-    ctx.rotate(angle)
+  streak: (ctx, _size, spark) => {
+    fillNeedle(ctx, spark, 1.5, spark.color)
+    fillNeedle(ctx, spark, 0.8, "#ffffff")
+  },
+  shard: (ctx, size, { color }) => {
     ctx.beginPath()
     ctx.moveTo(0, -size)
     ctx.lineTo(size * 0.62, -size * 0.1)
@@ -419,55 +458,79 @@ const DRAW_SPARK: Record<Exclude<SparkKind, "streak">, DrawSpark> = {
     ctx.arc(-size * 0.36, -size * 0.4, size * 0.24, 0, TURN)
     ctx.fill()
   },
-  confetti: (ctx, size, { color, angle, spin, life }) => {
-    const face = Math.cos(angle * 1.4 + life * 9)
-    ctx.rotate(angle * 0.5 + spin * 0.05)
-    ctx.scale(1, Math.abs(face) < 0.12 ? 0.12 : face)
+  confetti: (ctx, size, spark) => {
+    const front = faceOf(spark) >= 0
     ctx.beginPath()
     ctx.roundRect(-size, -size * 0.5, size * 2, size, size * 0.24)
-    ctx.fillStyle = face < 0 ? mix(color, PLUM, 0.28) : color
+    ctx.fillStyle = front ? spark.color : mix(spark.color, PLUM, 0.28)
     ctx.fill()
     ctx.fillStyle = "rgb(255 255 255 / 0.55)"
     ctx.fillRect(-size * 0.75, -size * 0.34, size * 1.5, size * 0.26)
   },
 }
 
-/** A needle along the way that the spark flies. */
-function drawNeedle(ctx: Ctx, spark: Spark, left: number): void {
-  const speed = Math.hypot(spark.vx, spark.vy)
-  const length = spark.size * 2 + Math.min(46, speed * 0.085)
-  const width = spark.size * (0.35 + 0.65 * left)
-  const needle = (scale: number) => {
-    ctx.beginPath()
-    ctx.moveTo(width * scale, 0)
-    ctx.quadraticCurveTo(0, -width * scale, -length, 0)
-    ctx.quadraticCurveTo(0, width * scale, width * scale, 0)
-    ctx.fill()
+/** Which side of a tumbling paper shows, and how much of it, from -1 to 1. */
+const faceOf = ({ angle, life }: Spark): number => Math.cos(angle * 1.4 + life * 9)
+
+/** From back to front. The browser draws many equal shapes in a row faster than a mix. */
+const KIND_ORDER = ["bubble", "confetti", "shard", "orb", "star", "streak"] as const
+
+/** Move the origin to the spark, and turn to its direction. */
+function placeSpark(ctx: Ctx, base: DOMMatrix, kind: SparkKind, spark: Spark): void {
+  const { x, y } = spark
+  let angle = 0
+  let flat = 1
+  if (kind === "star" || kind === "shard") angle = spark.angle
+  if (kind === "streak") angle = Math.atan2(spark.vy, spark.vx)
+  if (kind === "confetti") {
+    const face = faceOf(spark)
+    angle = spark.angle * 0.5 + spark.spin * 0.05
+    flat = Math.abs(face) < 0.12 ? 0.12 : face
   }
-  ctx.rotate(Math.atan2(spark.vy, spark.vx))
-  additive(ctx, () => {
-    ctx.fillStyle = fade(spark.color, 0.35)
-    needle(2.6)
-  })
-  ctx.fillStyle = spark.color
-  needle(1.5)
-  ctx.fillStyle = "#ffffff"
-  needle(0.8)
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
+  const { a, b, c, d, e, f } = base
+  ctx.setTransform(
+    a * cos + c * sin,
+    b * cos + d * sin,
+    (c * cos - a * sin) * flat,
+    (d * cos - b * sin) * flat,
+    a * x + c * y + e,
+    b * x + d * y + f,
+  )
 }
 
-function drawSpark(ctx: Ctx, spark: Spark): void {
-  const left = spark.life / spark.span
-  const kind = kindOf(spark)
-  ctx.save()
-  ctx.translate(spark.x, spark.y)
-  ctx.globalAlpha = Math.min(1, left * (kind === "bubble" || kind === "confetti" ? 3 : 2.2))
-  if (kind === "streak") {
-    drawNeedle(ctx, spark, left)
-  } else {
+function drawSparkSet(
+  ctx: Ctx,
+  sparks: readonly Spark[],
+  base: DOMMatrix,
+  looks: Partial<Record<SparkKind, DrawSpark>>,
+): void {
+  for (const kind of KIND_ORDER) {
+    const look = looks[kind]
+    if (!look) continue
     const solid = kind === "confetti" || kind === "shard" || kind === "bubble"
-    const taper = solid ? Math.min(1, 0.5 + left) : 1 - (1 - left) ** 2
-    DRAW_SPARK[kind](ctx, Math.max(0.1, spark.size * taper), spark)
+    const hold = kind === "bubble" || kind === "confetti" ? 3 : 2.2
+    for (const spark of sparks) {
+      if (kindOf(spark) !== kind) continue
+      const left = spark.life / spark.span
+      const taper = solid ? Math.min(1, 0.5 + left) : 1 - (1 - left) ** 2
+      ctx.globalAlpha = Math.min(1, left * hold)
+      placeSpark(ctx, base, kind, spark)
+      look(ctx, Math.max(0.1, spark.size * taper), spark)
+    }
   }
+}
+
+/** All the light goes below all the particles, so the blending changes only once. */
+function drawSparks(ctx: Ctx, sparks: readonly Spark[]): void {
+  if (sparks.length === 0) return
+  const base = ctx.getTransform()
+  ctx.save()
+  ctx.globalCompositeOperation = "lighter"
+  drawSparkSet(ctx, sparks, base, DRAW_LIGHT)
+  ctx.globalCompositeOperation = "source-over"
+  drawSparkSet(ctx, sparks, base, DRAW_SPARK)
   ctx.restore()
 }
 
@@ -508,12 +571,17 @@ export function drawFx(ctx: Ctx, fx: Fx): void {
   ctx.save()
   ctx.lineCap = "round"
   const crowded = fx.rings.length > CROWD
-  for (const item of fx.rings) drawRing(ctx, item, crowded)
   additive(ctx, () => {
-    for (const item of fx.flares) drawFlare(ctx, item)
+    for (const item of fx.rings) drawRingLight(ctx, item, crowded)
+  })
+  for (const item of fx.rings) drawRing(ctx, item)
+  additive(ctx, () => {
+    // Two wide glows on top of each other only turn white, so just the strongest flare has one.
+    const strongest = Math.max(...fx.flares.map(glare))
+    for (const item of fx.flares) drawFlare(ctx, item, glare(item) === strongest)
   })
   for (const item of fx.streaks) drawStreak(ctx, item)
-  for (const spark of fx.sparks) drawSpark(ctx, spark)
+  drawSparks(ctx, fx.sparks)
   for (const item of fx.popups) drawPopup(ctx, item)
   ctx.restore()
 }

@@ -41,6 +41,7 @@ export function createMachine(
   let press: (Drag & { id: number }) | null = null
   let record: ReturnType<typeof openRecord> | null = null
   let touched = false
+  let runs = 0
   let counted = false
   /** Time that the run was played. Before the first input and in a pause it stands still. */
   let activeSeconds = 0
@@ -92,6 +93,7 @@ export function createMachine(
     abort("restart")
     counted = false
     prevRecord = record?.current().bestScore ?? 0
+    runs += 1
     play = module?.open({ size, seed: newSeed(), lang: () => lang }) ?? null
     publish()
   }
@@ -111,6 +113,10 @@ export function createMachine(
       play = null
     },
     activeMs,
+    /** Goes up with every new run. */
+    runs: () => runs,
+    /** Somebody plays: after the first input, and before the end. */
+    isActive: () => play !== null && touched && !hud.state.over,
     commit,
     cancel,
     restart,

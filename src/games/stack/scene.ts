@@ -18,7 +18,7 @@ import type { Vec, View } from "../shared/view.ts"
 import { drawCreature } from "./creature.ts"
 import type { Look } from "./creature.ts"
 import { FEVER_S, OVERFLOW_LIMIT_S, SPAWN_Y, isOverflowing, nearMisses, radiusOf } from "./world.ts"
-import type { Body, World } from "./world.ts"
+import type { Body, Vessel, World } from "./world.ts"
 
 type Ctx = CanvasRenderingContext2D
 type Wobble = { power: number; age: number; vy: number }
@@ -34,12 +34,17 @@ const GLASS_INSET = 5
 /** A creature this close to the floor casts a shadow on it. */
 const SHADOW_GAP = 14
 
-/** Padding around the cached vessel layer so outer walls and shadow fit inside. */
-const VESSEL_PAD = 16
+/** How far the shadow of the vessel falls. */
+const SHADOW_DROP = 8
+/** How far the wall and its reflection reach from the outline, to both sides. */
+const WALL_REACH = 12
 /** How far the open top blends the vessel fill into the sky, in field units. */
 const OPEN_FADE = 28
 /** How far the top of the interior clip reaches above the open rim. */
 const CLIP_TOP = -240
+
+/** Places a layer that covers the whole canvas. */
+const SCREEN = { scale: 1, left: 0, top: 0 }
 
 const wobbles = new WeakMap<Body, Wobble>()
 const backdropCache = cachedLayer()
@@ -65,7 +70,8 @@ function paintBackdrop(ctx: Ctx, view: View, theme: Theme, picture: HTMLImageEle
   sky.addColorStop(0, theme.sky)
   sky.addColorStop(1, theme.deep)
   ctx.fillStyle = sky
-  ctx.fillRect(0, 0, view.width, view.height)
+  // One px more covers the last column of a canvas with a size that is not whole.
+  ctx.fillRect(0, 0, view.width + 1, view.height + 1)
   if (!picture) return
   const scale = Math.max(view.width / picture.naturalWidth, view.height / picture.naturalHeight)
   const width = picture.naturalWidth * scale
@@ -77,11 +83,9 @@ function paintBackdrop(ctx: Ctx, view: View, theme: Theme, picture: HTMLImageEle
 function drawBackdrop(ctx: Ctx, view: View, theme: Theme, time: number): void {
   const picture = theme.backdrop?.() ?? null
   const key = `${view.width}x${view.height}:${theme.sky}:${theme.deep}:${picture ? picture.src : ""}`
-  const layer = backdropCache(key, view.width, view.height, 1, (offscreen) => {
-    paintBackdrop(offscreen, view, theme, picture)
-  })
-  if (layer) ctx.drawImage(layer, 0, 0, view.width, view.height)
-  else paintBackdrop(ctx, view, theme, picture)
+  const box = { x: 0, y: 0, width: view.width, height: view.height }
+  const paint = (layer: Ctx) => paintBackdrop(layer, view, theme, picture)
+  if (!backdropCache(ctx, key, SCREEN, box, paint)) paint(ctx)
   // Soft lights that rise slowly, and fade at the ends of their way.
   const vesselLeft = view.left + 12
   const vesselRight = view.left + WIDTH * view.scale - 12
@@ -107,7 +111,7 @@ function paintVesselBack(ctx: Ctx, world: World, theme: Theme): void {
   const { outline, floorY } = world.vessel
   // Soft drop shadow grounding the crystal vessel against the backdrop.
   ctx.save()
-  ctx.translate(0, 8)
+  ctx.translate(0, SHADOW_DROP)
   traceVessel(ctx, outline)
   ctx.closePath()
   ctx.fillStyle = "rgb(14 8 34 / 0.24)"
@@ -188,35 +192,38 @@ function paintVesselRim(ctx: Ctx, world: World, theme: Theme): void {
   ctx.stroke()
 }
 
-function vesselSize(world: World): { width: number; height: number; shape: string } {
-  const { outline, floorY } = world.vessel
-  return {
-    width: WIDTH + VESSEL_PAD * 2,
-    height: floorY + VESSEL_PAD * 2,
-    shape: outline.map(({ x, y }) => `${x},${y}`).join(";"),
+/** The walls stand up straight from the open top to this height. */
+const straightTo = ({ outline }: Vessel): number =>
+  Math.min(...outline.filter(({ y }) => y > 0).map(({ y }) => y))
+
+const shapeOf = ({ vessel }: World): string =>
+  vessel.outline.map(({ x, y }) => `${x},${y}`).join(";")
+
+function drawVesselBack(ctx: Ctx, world: World, theme: Theme, view: View): void {
+  const key = `${shapeOf(world)}:${theme.inside}:${theme.low}`
+  const box = { x: 0, y: -1, width: WIDTH, height: world.vessel.floorY + SHADOW_DROP + 2 }
+  const paint = (layer: Ctx) => paintVesselBack(layer, world, theme)
+  if (!vesselBackCache(ctx, key, view, box, paint)) paint(ctx)
+}
+
+function drawVesselRim(ctx: Ctx, world: World, theme: Theme, view: View): void {
+  const { floorY } = world.vessel
+  const box = {
+    x: -WALL_REACH,
+    y: -WALL_REACH,
+    width: WIDTH + WALL_REACH * 2,
+    height: floorY + WALL_REACH * 2,
   }
-}
-
-function drawVesselBack(ctx: Ctx, world: World, theme: Theme, scale: number): void {
-  const { width, height, shape } = vesselSize(world)
-  const key = `back:${world.vessel.floorY}:${shape}:${theme.inside}:${theme.low}`
-  const layer = vesselBackCache(key, width, height, scale, (offscreen) => {
-    offscreen.translate(VESSEL_PAD, VESSEL_PAD)
-    paintVesselBack(offscreen, world, theme)
-  })
-  if (layer) ctx.drawImage(layer, -VESSEL_PAD, -VESSEL_PAD, width, height)
-  else paintVesselBack(ctx, world, theme)
-}
-
-function drawVesselRim(ctx: Ctx, world: World, theme: Theme, scale: number): void {
-  const { width, height, shape } = vesselSize(world)
-  const key = `rim:${world.vessel.floorY}:${shape}:${theme.wall}`
-  const layer = vesselRimCache(key, width, height, scale, (offscreen) => {
-    offscreen.translate(VESSEL_PAD, VESSEL_PAD)
-    paintVesselRim(offscreen, world, theme)
-  })
-  if (layer) ctx.drawImage(layer, -VESSEL_PAD, -VESSEL_PAD, width, height)
-  else paintVesselRim(ctx, world, theme)
+  // Below this, the rim crosses the whole width.
+  const bend = straightTo(world.vessel) - WALL_REACH
+  const wall = { y: box.y, width: WALL_REACH * 2, height: bend - box.y }
+  const parts = [
+    { ...wall, x: box.x },
+    { ...wall, x: WIDTH - WALL_REACH },
+    { x: box.x, y: bend, width: box.width, height: box.y + box.height - bend },
+  ]
+  const paint = (layer: Ctx) => paintVesselRim(layer, world, theme)
+  if (!vesselRimCache(ctx, `${shapeOf(world)}:${theme.wall}`, view, box, paint, parts)) paint(ctx)
 }
 
 /** Clip to the vessel interior, keeping the open top so nothing shows above the rim. */
@@ -586,7 +593,7 @@ export function drawStackScene(ctx: Ctx, scene: StackScene): void {
   ctx.save()
   ctx.translate(view.left, view.top)
   ctx.scale(view.scale, view.scale)
-  drawVesselBack(ctx, world, theme, view.scale)
+  drawVesselBack(ctx, world, theme, view)
   drawFeverRim(ctx, world, fx.time)
   ctx.save()
   clipInterior(ctx, world.vessel.outline)
@@ -595,7 +602,7 @@ export function drawStackScene(ctx: Ctx, scene: StackScene): void {
   drawLine(ctx, world, fx.time)
   if (!world.over) drawSupply(ctx, world, fx.time)
   drawBodies(ctx, world, fx, dt, scene.over)
-  drawVesselRim(ctx, world, theme, view.scale)
+  drawVesselRim(ctx, world, theme, view)
   scene.front()
   drawGauges(ctx, world, fx.time)
   drawFx(ctx, fx)

@@ -137,7 +137,7 @@ export function GamePage({ game, lang }: { game: GameEntry; lang: Lang }) {
               </h2>
               <div className="mt-4 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
                 {GAMES.filter(({ slug }) => slug !== game.slug).map((other) => (
-                  <GameCard key={other.slug} game={other} lang={lang} />
+                  <GameCard key={other.slug} game={other} lang={lang} lazy />
                 ))}
               </div>
             </section>

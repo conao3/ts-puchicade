@@ -7,10 +7,8 @@ export const PLUM = "#241338"
 const TURN = Math.PI * 2
 const HEX = /^#[0-9a-f]{6}$/i
 
-const byte = (value: number): string =>
-  Math.round(Math.max(0, Math.min(255, value)))
-    .toString(16)
-    .padStart(2, "0")
+const BYTES = Array.from({ length: 256 }, (_, value) => value.toString(16).padStart(2, "0"))
+const byte = (value: number): string => BYTES[Math.round(Math.max(0, Math.min(255, value)))]!
 
 /** A color of the form #rrggbb with an alpha from 0 to 1. */
 export const fade = (color: string, alpha: number): string =>

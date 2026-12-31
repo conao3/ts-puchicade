@@ -27,6 +27,7 @@ Static collection of browser mini games for `https://s.conao3.com/games/`. One r
 - The database `puchicade` changes only through a new file in `migrations/`. Applying it with `--remote` needs explicit approval.
 - Ads have two places: `AdSlot` below the cabinet, and `src/ads/adBreak.ts` between two runs. Never put an ad slot inside `Cabinet` or over the canvas.
 - Pictures load through `src/games/shared/sprites.ts`. Every one has a drawing in canvas code that shows until it is ready, and that the unit tests use.
+- The canvas and every `cachedLayer` share one pixel ratio, `canvasRatio()` in `src/games/shared/sprites.ts`. It changes only between two runs, when `src/cabinet/frameWatch.ts` finds the device too slow.
 - Sounds play only from the `effects.ts` files through `src/games/shared/sound.ts`, never from the rules. The game must work when the browser blocks audio.
 
 ## Deployment

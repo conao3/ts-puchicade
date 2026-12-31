@@ -155,6 +155,28 @@ describe.each(ROUTES.map((route) => [routePath(route) || "/", route] as const))(
   },
 )
 
+const thumbnails = (html: string) =>
+  [...html.matchAll(/<img [^>]*thumbnail\.webp[^>]*>/g)].map(([tag]) => tag)
+
+describe("pictures", () => {
+  it.each(ROUTES.filter(({ slug }) => slug !== null))(
+    "keeps the cards below the game away from the first load of $lang/$slug",
+    (route) => {
+      const html = files.get(routeFile(route))!
+      expect(thumbnails(html)).toHaveLength(GAMES.length - 1)
+      for (const tag of thumbnails(html)) expect(tag).toContain('loading="lazy"')
+      expect(html).not.toMatch(/<link rel="preload"[^>]*thumbnail/)
+    },
+  )
+
+  it("loads the cards of the front page at once", () => {
+    for (const tag of thumbnails(files.get("index.html")!)) {
+      expect(tag).toContain('loading="eager"')
+      expect(tag).toContain('decoding="async"')
+    }
+  })
+})
+
 describe("ads", () => {
   it("renders AdSense head tags and slot ids on public routes only", () => {
     expect(ADSENSE_CLIENT).toBe("ca-pub-6967466971667895")

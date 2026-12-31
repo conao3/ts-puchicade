@@ -8,6 +8,7 @@ export function fakeCanvas() {
     ["strokeText", write],
     ["createLinearGradient", () => gradient],
     ["createRadialGradient", () => gradient],
+    ["getTransform", () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 })],
   ])
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in for the browser
   const ctx = new Proxy({} as CanvasRenderingContext2D, {
