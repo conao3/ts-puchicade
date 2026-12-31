@@ -310,6 +310,31 @@
     touch-action: manipulation;
   }
 
+  .share-row {
+    @apply mt-2 flex shrink-0 gap-2;
+  }
+
+  .share-action {
+    @apply flex h-9 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 border-line bg-card px-2 text-sm font-extrabold text-ink;
+    touch-action: manipulation;
+    transition:
+      background-color 0.12s,
+      translate 0.12s;
+  }
+
+  .share-action:hover,
+  .share-action[data-hovered] {
+    @apply bg-sunken;
+  }
+
+  .share-action[data-pressed] {
+    @apply translate-y-px;
+  }
+
+  .share-action[data-copied="true"] {
+    @apply border-ahead text-ahead;
+  }
+
   .verdict {
     @apply rounded-full bg-mute px-2 text-xs leading-5 font-extrabold text-white;
   }

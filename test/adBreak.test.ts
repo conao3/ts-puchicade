@@ -86,9 +86,20 @@ describe("transition ad", () => {
     expect(settled).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     expect(settled).toHaveBeenCalledExactlyOnceWith("timeout")
-    const quick = showTransitionAd({ name: "next-game", timeoutMs: 10 })
-    await vi.advanceTimersByTimeAsync(10)
-    await expect(quick).resolves.toBe("timeout")
+  })
+
+  it("skips both transitions at once after a break timed out", async () => {
+    const { showTransitionAd } = await load()
+    const timedOut = showTransitionAd({ name: "next-game" })
+    await vi.advanceTimersByTimeAsync(1500)
+    await expect(timedOut).resolves.toBe("timeout")
+    expect(breaks).toHaveLength(1)
+    for (const name of ["next-game", "retry"] as const) {
+      const result = showTransitionAd({ name, timeoutMs: 10 })
+      expect(vi.getTimerCount(), name).toBe(0)
+      await expect(result).resolves.toBe("skipped")
+      expect(breaks, name).toHaveLength(1)
+    }
   })
 
   it("gives the sound back when an ad never ends", async () => {
@@ -130,28 +141,53 @@ describe("transition ad", () => {
     await expect(showTransitionAd({ name: "retry" })).resolves.toBe("skipped")
     expect(breaks).toHaveLength(1)
     await expect(showTransitionAd({ name: "next-game" })).resolves.toBe("viewed")
-    expect(breaks).toHaveLength(2)
+    await expect(showTransitionAd({ name: "next-game" })).resolves.toBe("viewed")
+    expect(breaks).toHaveLength(3)
     await vi.advanceTimersByTimeAsync(59_999)
     await expect(showTransitionAd({ name: "retry" })).resolves.toBe("skipped")
+    expect(breaks).toHaveLength(3)
     await vi.advanceTimersByTimeAsync(1)
     await expect(showTransitionAd({ name: "retry" })).resolves.toBe("viewed")
-    expect(breaks.map(({ name }) => name)).toEqual(["retry", "next-game", "retry"])
+    expect(breaks.map(({ name }) => name)).toEqual(["retry", "next-game", "next-game", "retry"])
   })
 
-  it("does not hold a restart for a library that is missing or silent", async () => {
-    const silent = await load()
-    const first = silent.showTransitionAd({ name: "retry" })
-    await vi.advanceTimersByTimeAsync(1500)
-    await expect(first).resolves.toBe("timeout")
-    await expect(silent.showTransitionAd({ name: "retry" })).resolves.toBe("skipped")
-    expect(breaks).toHaveLength(1)
-
+  it("skips at once when the ad library is missing or not loaded", async () => {
     delete view.adBreak
-    const blocked = await load()
-    await expect(blocked.showTransitionAd({ name: "retry" })).resolves.toBe("skipped")
+    delete view.adsbygoogle
+    const { showTransitionAd } = await load()
+    for (const name of ["next-game", "retry"] as const) {
+      const result = showTransitionAd({ name })
+      expect(vi.getTimerCount(), name).toBe(0)
+      await expect(result).resolves.toBe("skipped")
+      expect(breaks, name).toHaveLength(0)
+    }
     expect(view.adsbygoogle).toBeUndefined()
-    view.adsbygoogle = { loaded: true, push: noAd }
-    await expect(blocked.showTransitionAd({ name: "retry" })).resolves.toBe("skipped")
+
+    const push = vi.fn()
+    view.adsbygoogle = { loaded: false, push }
+    for (const name of ["next-game", "retry"] as const) {
+      const result = showTransitionAd({ name })
+      expect(vi.getTimerCount(), name).toBe(0)
+      await expect(result).resolves.toBe("skipped")
+    }
+    expect(push).not.toHaveBeenCalled()
+    expect(breaks).toHaveLength(0)
+  })
+
+  it("shows a next-game ad through adsbygoogle when the library has loaded", async () => {
+    delete view.adBreak
+    answer = fullAd
+    const { showTransitionAd } = await load()
+    view.adsbygoogle = {
+      loaded: true,
+      push: (options: Break) => {
+        breaks.push(options)
+        answer(options)
+      },
+    }
+    await expect(showTransitionAd({ name: "next-game" })).resolves.toBe("viewed")
+    expect(breaks).toHaveLength(1)
+    expect(breaks[0]).toMatchObject({ type: "next", name: "next-game" })
   })
 })
 
@@ -164,18 +200,17 @@ describe("ad settings", () => {
     expect(configs).toEqual([{ preloadAdBreaks: "on", sound: "off" }, { sound: "on" }])
   })
 
-  it("queues for a library that has not loaded yet", async () => {
+  it("queues the configuration for a library that has not loaded yet", async () => {
     delete view.adBreak
     delete view.adConfig
+    delete view.adsbygoogle
     const { configureAds, showTransitionAd } = await load()
     configureAds(false)
+    expect(view.adsbygoogle).toEqual([{ preloadAdBreaks: "on", sound: "on" }])
     const done = showTransitionAd({ name: "next-game" })
-    expect(view.adsbygoogle).toMatchObject([
-      { preloadAdBreaks: "on", sound: "on" },
-      { type: "next", name: "next-game" },
-    ])
-    await vi.advanceTimersByTimeAsync(1500)
-    await expect(done).resolves.toBe("timeout")
+    expect(vi.getTimerCount()).toBe(0)
+    await expect(done).resolves.toBe("skipped")
+    expect(view.adsbygoogle).toEqual([{ preloadAdBreaks: "on", sound: "on" }])
   })
 
   it.each([

@@ -1,4 +1,4 @@
-import { ArrowDown, ChevronRight, Pencil, RotateCcw } from "lucide-react"
+import { ArrowDown, Check, ChevronRight, Copy as CopyIcon, Pencil, RotateCcw } from "lucide-react"
 import { useContext, useEffect, useId, useRef, useState } from "react"
 import type { FormEvent } from "react"
 import { Button } from "react-aria-components"
@@ -13,6 +13,8 @@ import { GAMES } from "../games/registry.ts"
 import type { GameEntry } from "../games/registry.ts"
 import { NavigateContext } from "../navigate.ts"
 import { routePath } from "../routes.ts"
+import { shareResult } from "../share.ts"
+import type { SharePayload } from "../share.ts"
 import type { Lang } from "../site.ts"
 import { DESKTOP_QUERY } from "../site.ts"
 import { RESULT_GUARD_S } from "./machine.ts"
@@ -57,12 +59,14 @@ function RankForm({
   stage,
   t,
   onOpenRanking,
+  onSaved,
 }: {
   slug: string
   score: number
   stage: number
   t: Copy
   onOpenRanking?: () => void
+  onSaved?: (result: SubmitScoreResponse) => void
 }) {
   const [name, setName] = useState(() => playerProfile().name())
   const [sending, setSending] = useState(false)
@@ -88,6 +92,7 @@ function RankForm({
     }
     // Sending the same run again only changes the name.
     setSaved((before) => ({ ...result.data, improved: before?.improved || result.data.improved }))
+    onSaved?.(result.data)
     setEditing(false)
   }
 
@@ -159,6 +164,64 @@ function RankForm({
   )
 }
 
+function XMark() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" width={15} height={15} fill="currentColor">
+      <path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z" />
+    </svg>
+  )
+}
+
+function ShareRow({ share, t }: { share: SharePayload; t: Copy }) {
+  const [copied, setCopied] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current)
+    },
+    [],
+  )
+  const copy = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) return
+      await navigator.clipboard.writeText(`${share.text}\n${share.url}`)
+    } catch {
+      return
+    }
+    setCopied(true)
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      timer.current = null
+      setCopied(false)
+    }, 2000)
+  }
+  return (
+    <div className="share-row">
+      <a
+        className="share-action share-x"
+        href={share.href}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <XMark />
+        {t.result.share.x}
+      </a>
+      <Button
+        className="share-action share-copy"
+        data-copied={copied ? "true" : undefined}
+        onPress={() => void copy()}
+      >
+        {copied ? (
+          <Check aria-hidden size={15} strokeWidth={3} />
+        ) : (
+          <CopyIcon aria-hidden size={15} strokeWidth={3} />
+        )}
+        <span aria-live="polite">{copied ? t.result.share.copied : t.result.share.copy}</span>
+      </Button>
+    </div>
+  )
+}
+
 /** Mounted for one result, so nothing of it stays for the next run. */
 export function ResultCard({
   game,
@@ -186,6 +249,17 @@ export function ResultCard({
 
   const { score, stage, record, prevRecord } = hud
   const next = GAMES[(GAMES.indexOf(game) + 1) % GAMES.length]!
+  const [saved, setSaved] = useState<SubmitScoreResponse | null>(null)
+  const share =
+    score > 0
+      ? shareResult({
+          game,
+          lang,
+          score,
+          stage,
+          rank: saved ? { rank: saved.runRank, totalEntries: saved.totalEntries } : undefined,
+        })
+      : null
 
   const leave = (name: "retry" | "next-game", go: () => void) => {
     // The last tap of the run may land on a button that has just appeared.
@@ -214,6 +288,7 @@ export function ResultCard({
           stage={stage}
           t={t}
           onOpenRanking={onOpenRanking}
+          onSaved={(result) => setSaved(result)}
         />
       )}
       <Button className="replay" isDisabled={leaving} onPress={() => leave("retry", onRestart)}>
@@ -234,6 +309,7 @@ export function ResultCard({
         </span>
         <ChevronRight aria-hidden size={18} strokeWidth={3} />
       </Button>
+      {share && <ShareRow share={share} t={t} />}
     </div>
   )
 }

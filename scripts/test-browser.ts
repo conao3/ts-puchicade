@@ -68,6 +68,9 @@ const LATE_CLICKS = `const wait = window.setTimeout; window.setTimeout = (run, m
 /** A library with an ad for every break. It keeps what the page asks for, and the test ends the ad. */
 const TEST_ADS = `window.breaks = []; window.adConfig = () => {}; window.adBreak = (options) => { window.breaks.push(options.name); options.beforeAd(); window.endAd = () => { options.afterAd(); options.adBreakDone({ breakStatus: "viewed" }) } };`
 
+/** Keep what the result card copies, without needing a clipboard permission. */
+const CLIPBOARD = `window.copied = []; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (value) => { window.copied.push(value); return Promise.resolve() } } });`
+
 const dist = join(import.meta.dirname, "../dist")
 const shots = process.argv[2]
 if (shots) await mkdir(shots, { recursive: true })
@@ -757,8 +760,31 @@ const CARD = `(() => {
   }
 })()`
 
+const SHARE = `(() => {
+  const row = document.querySelector(".result .share-row")
+  const link = row?.querySelector(".share-x")
+  const copy = row?.querySelector(".share-copy")
+  if (!row || !link || !copy) return { row: false }
+  const box = (e) => e.getBoundingClientRect()
+  const url = new URL(link.href)
+  return {
+    row: true,
+    origin: url.origin,
+    path: url.pathname,
+    text: url.searchParams.get("text"),
+    target: url.searchParams.get("url"),
+    blank: link.target,
+    rel: link.rel,
+    sideBySide: Math.abs(box(link).top - box(copy).top) < 1 && box(link).right <= box(copy).left,
+  }
+})()`
+
 /** The result fits the canvas in both languages. The page ends in the language that it had. */
-async function checkCard(page: Page, name: string) {
+async function checkCard(
+  page: Page,
+  name: string,
+  { saved = false, copy = false }: { saved?: boolean; copy?: boolean } = {},
+) {
   for (const _ of ["ja", "en"]) {
     const lang = await page.run("document.documentElement.lang")
     const card = await page.run(CARD)
@@ -768,7 +794,63 @@ async function checkCard(page: Page, name: string) {
     assert.ok(card.overlap <= 0, `overlap: ${where}`)
     assert.deepEqual([card.out, card.cut], [[], []], `text is cut: ${where}`)
     assert.ok(card.small >= 12, `small text: ${where}`)
+    const share = await page.run(SHARE)
+    const sharedWhere = `${where} ${JSON.stringify(share)}`
+    assert.ok(share.row && share.sideBySide, `the share row is side by side: ${sharedWhere}`)
+    assert.equal(`${share.origin}${share.path}`, "https://x.com/intent/post", sharedWhere)
+    assert.equal(share.blank, "_blank", sharedWhere)
+    assert.equal(share.rel, "noopener noreferrer", sharedWhere)
+    const route = lang === "en" ? "en/split-blade/" : "split-blade/"
+    assert.equal(share.target, `https://s.conao3.com/games/${route}`, sharedWhere)
+    const title = lang === "ja" ? "斬撃分裂 [\\d,]+点" : "Split Blade: [\\d,]+ pts"
+    const detail = saved
+      ? lang === "ja"
+        ? "\\(25位 / 25人\\)"
+        : "\\(#25 of 25\\)"
+      : lang === "ja"
+        ? "\\([1-7]段目\\)"
+        : "\\(Stage [1-7]\\)"
+    assert.match(share.text, new RegExp(`^${title} ${detail} #puchicade$`), sharedWhere)
     await page.shot(`${name}-${lang}`)
+    if (copy) {
+      const label = lang === "ja" ? "結果をコピー" : "Copy result"
+      const copiedLabel = lang === "ja" ? "コピー済み" : "Copied"
+      const state = `[Boolean(document.querySelector(".result")), window.breaks.length, location.pathname]`
+      const before = await page.run(state)
+      const count = await page.run("window.copied.length")
+      await page.run(
+        `(() => { window.copyFeedbackMs = new Promise((resolve) => {
+          const button = document.querySelector(".share-copy")
+          let shownAt = null
+          const observer = new MutationObserver(() => {
+            const text = button.textContent
+            if (shownAt === null && text.includes(${JSON.stringify(copiedLabel)})) shownAt = performance.now()
+            else if (shownAt !== null && text.includes(${JSON.stringify(label)})) {
+              observer.disconnect()
+              resolve(performance.now() - shownAt)
+            }
+          })
+          observer.observe(button, { subtree: true, childList: true, characterData: true })
+        }) })()`,
+      )
+      await page.click(".share-copy")
+      await page.until(`window.copied.length > ${count}`, "copy writes the result")
+      assert.equal(
+        await page.run(`window.copied[window.copied.length - 1]`),
+        `${share.text}\n${share.target}`,
+        `copied text: ${sharedWhere}`,
+      )
+      await page.until(
+        `document.querySelector(".share-copy").textContent.includes(${JSON.stringify(copiedLabel)})`,
+        "the copy button shows feedback",
+      )
+      assert.deepEqual(await page.run(state), before, "copying keeps the result open")
+      const elapsed = await page.run("window.copyFeedbackMs")
+      assert.ok(
+        elapsed >= 1800 && elapsed <= 2800,
+        `copy feedback lasts about 2 seconds: ${elapsed} ms ${sharedWhere}`,
+      )
+    }
     await page.click(".lang")
     await page.until(`document.documentElement.lang !== "${lang}"`, "the language changes")
   }
@@ -790,7 +872,7 @@ function seedRanking({ db }: Page) {
 
 /** From the first press to the ranking, the next game and the list. */
 async function checkRanking(size: Size): Promise<string> {
-  const page = await openPage(size, FAST_CLOCK + TEST_ADS, SHORT_SEED)
+  const page = await openPage(size, FAST_CLOCK + TEST_ADS + CLIPBOARD, SHORT_SEED)
   const result = `document.querySelector(".result")`
   const plays = `document.querySelector("#ranking .plays")?.textContent`
   const rows = `document.querySelectorAll(".rank-row").length`
@@ -831,7 +913,7 @@ async function checkRanking(size: Size): Promise<string> {
       await page.run(`JSON.parse(localStorage.getItem("games.profile.v1")).name`),
       "rR r",
     )
-    await checkCard(page, "result-saved")
+    await checkCard(page, "result-saved", { saved: true, copy: true })
 
     const own = `document.querySelector('.rank-row[data-self="true"][data-apart="true"]')`
     await page.until(`${rows} === 21 && ${own}`, "the ranking shows the player below the top")

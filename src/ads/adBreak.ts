@@ -61,10 +61,13 @@ export function configureAds(muted: boolean): void {
 /** Ads follow the sound button. */
 export const syncAdSound = (muted: boolean): void => api().adConfig({ sound: soundOf(muted) })
 
-/** A restart waits only for a library that is there and answers. */
-function mayRetryWithAd(): boolean {
-  if (Date.now() - lastAdAt < RETRY_COOLDOWN_MS || silent) return false
-  return api().adBreak !== enqueue || view().adsbygoogle?.loaded === true
+/** Only a library that is there and loaded gets a break. */
+const libraryReady = (): boolean => api().adBreak !== enqueue || view().adsbygoogle?.loaded === true
+
+/** A silent library or a missing one skips at once. Only a restart waits for the cooldown. */
+function mayShowAd(name: "next-game" | "retry"): boolean {
+  if (silent || !libraryReady()) return false
+  return name === "next-game" || Date.now() - lastAdAt >= RETRY_COOLDOWN_MS
 }
 
 export type TransitionResult = "viewed" | "skipped" | "timeout"
@@ -81,7 +84,7 @@ export function showTransitionAd({
   onAfterAd?: () => void
   timeoutMs?: number
 }): Promise<TransitionResult> {
-  if (name === "retry" && !mayRetryWithAd()) return Promise.resolve("skipped")
+  if (!mayShowAd(name)) return Promise.resolve("skipped")
   return new Promise((resolve) => {
     let showing = false
     let timer: ReturnType<typeof setTimeout>

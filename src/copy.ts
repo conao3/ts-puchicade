@@ -54,6 +54,11 @@ const ja = {
     stage: (stage: number, maxStage: number) => `${maxStage} 段中 ${stage} 段目まで到達`,
     label: "結果",
     next: "次のゲーム",
+    share: {
+      x: "Xでシェア",
+      copy: "結果をコピー",
+      copied: "コピー済み",
+    },
   },
   ranking: {
     heading: "ランキング",
@@ -156,6 +161,11 @@ const en: Copy = {
     stage: (stage, maxStage) => `Reached stage ${stage} of ${maxStage}`,
     label: "Result",
     next: "Next game",
+    share: {
+      x: "Share on X",
+      copy: "Copy result",
+      copied: "Copied",
+    },
   },
   ranking: {
     heading: "Leaderboard",
